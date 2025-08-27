@@ -1,0 +1,215 @@
+{
+  "data_dictionaries": [
+    {
+      "dataset": "Claims",
+      "rows": [
+        {
+          "Field_Name": "GRP_NMBR",
+          "Description": "Group number for the insurance plan under which the claim was filed."
+        },
+        {
+          "Field_Name": "ACCNT_NMBR",
+          "Description": "Account number associated with the claim or employer group."
+        },
+        {
+          "Field_Name": "PKG_ID",
+          "Description": "Package ID representing the specific benefits package or plan configuration."
+        },
+        {
+          "Field_Name": "PLAN_ID",
+          "Description": "Identifier for the specific insurance plan."
+        },
+        {
+          "Field_Name": "SUBSCRIBER_INDIVIDUAL_ID",
+          "Description": "Unique identifier for the subscriber (policyholder)."
+        },
+        {
+          "Field_Name": "EMP_LAST_NAME",
+          "Description": "Last name of the employee (subscriber)."
+        },
+        {
+          "Field_Name": "EMP_FIRST_NAME",
+          "Description": "First name of the employee (subscriber)."
+        },
+        {
+          "Field_Name": "GENDER_EMP",
+          "Description": "Gender of the employee (subscriber) (e.g., M, F, U)."
+        },
+        {
+          "Field_Name": "SUBSCRIBER_BRTH_DT",
+          "Description": "Date of birth of the subscriber (Format: YYYY-MM-DD)."
+        },
+        {
+          "Field_Name": "SUBS_ZIP_CD",
+          "Description": "ZIP code of the subscriber\u2019s residence."
+        },
+        {
+          "Field_Name": "SUBS_ST",
+          "Description": "State of the subscriber\u2019s residence (2-letter abbreviation)."
+        },
+        {
+          "Field_Name": "SSN_NBR",
+          "Description": "Social Security Number of the subscriber."
+        },
+        {
+          "Field_Name": "MEMBER_ELIGIBILITY_ID",
+          "Description": "Unique eligibility ID linking member to coverage period."
+        },
+        {
+          "Field_Name": "CLM_NBR",
+          "Description": "Claim Number"
+        },
+        {
+          "Field_Name": "MEMBER_LST_NAME",
+          "Description": "Last name of the member receiving the service."
+        },
+        {
+          "Field_Name": "MEMBER_FIRST_NAME",
+          "Description": "First name of the member receiving the service."
+        },
+        {
+          "Field_Name": "MBR_GENDER",
+          "Description": "Gender of the member (e.g., M, F, U)."
+        },
+        {
+          "Field_Name": "MBR_RTP_SUBS",
+          "Description": "Relationship to subscriber (e.g., Self, Spouse, Child)."
+        },
+        {
+          "Field_Name": "MBR_BIRTH_DT",
+          "Description": "Member's date of birth (Format: YYYY-MM-DD)."
+        },
+        {
+          "Field_Name": "SRV_PRVDR_ID",
+          "Description": "Identifier for the servicing provider."
+        },
+        {
+          "Field_Name": "SRV_PRVDR_NM",
+          "Description": "Full name of the servicing provider."
+        },
+        {
+          "Field_Name": "ADDRESS_LINE1",
+          "Description": "Provider\u2019s address line 1."
+        },
+        {
+          "Field_Name": "ADDRESS_LINE2",
+          "Description": "Provider\u2019s address line 2 (optional)."
+        },
+        {
+          "Field_Name": "CITY_NM",
+          "Description": "City of the provider."
+        },
+        {
+          "Field_Name": "STATE_CODE",
+          "Description": "State of the provider (2-letter abbreviation)."
+        },
+        {
+          "Field_Name": "ZIP_CD",
+          "Description": "ZIP code of the provider\u2019s location."
+        },
+        {
+          "Field_Name": "PROVIDER_TYPE_CD",
+          "Description": "Code representing the type of provider (e.g., individual, facility)."
+        },
+        {
+          "Field_Name": "SPECIALTY_CD",
+          "Description": "Code for the provider\u2019s specialty (e.g., cardiology, pediatrics)."
+        },
+        {
+          "Field_Name": "DATE_OF_RECEIVE",
+          "Description": "Date the claim was received by the payer (Format: YYYY-MM-DD)."
+        },
+        {
+          "Field_Name": "DATE_OF_ADJN",
+          "Description": "Date the claim was adjudicated (processed)."
+        },
+        {
+          "Field_Name": "DATE_OF_SRV_START",
+          "Description": "Start date of the service provided."
+        },
+        {
+          "Field_Name": "DATE_OF_SRV_STOP",
+          "Description": "End date of the service provided."
+        },
+        {
+          "Field_Name": "DATE_OF_PAYMENT",
+          "Description": "Date payment was issued for the claim."
+        },
+        {
+          "Field_Name": "PRCDR_CD",
+          "Description": "Procedure code (e.g., CPT, HCPCS) for the service rendered."
+        },
+        {
+          "Field_Name": "POS_CD",
+          "Description": "Place of Service code (e.g., 11 = Office, 21 = Inpatient Hospital)."
+        },
+        {
+          "Field_Name": "REV_CD",
+          "Description": "Revenue code associated with the billed service."
+        },
+        {
+          "Field_Name": "AMT_BILLED",
+          "Description": "Total amount billed by the provider."
+        },
+        {
+          "Field_Name": "AMT_NOT_COVERED",
+          "Description": "Amount not covered by the plan."
+        },
+        {
+          "Field_Name": "AMT_COVERED",
+          "Description": "Amount covered by the plan."
+        },
+        {
+          "Field_Name": "AMT_ALLWD",
+          "Description": "Allowed amount for the procedure or service."
+        },
+        {
+          "Field_Name": "AMT_COPAY",
+          "Description": "Copay amount the member is responsible for."
+        },
+        {
+          "Field_Name": "AMT_DEDCT",
+          "Description": "Deductible amount applied to the member."
+        },
+        {
+          "Field_Name": "AMT_COINS",
+          "Description": "Coinsurance amount (member's share after deductible)."
+        },
+        {
+          "Field_Name": "AMT_PAID",
+          "Description": "Amount paid by the insurer to the provider."
+        },
+        {
+          "Field_Name": "AMT_COB",
+          "Description": "Coordination of Benefits amount (paid by other insurance, if any)."
+        },
+        {
+          "Field_Name": "RVRSAL_CD",
+          "Description": "Reversal code (if claim was reversed or voided); may contain values like \u201cY\u201d or \u201cN\u201d."
+        },
+        {
+          "Field_Name": "SRV_PRRVDR_NPI",
+          "Description": "National Provider Identifier for the servicing provider."
+        },
+        {
+          "Field_Name": "ICD_DG_1",
+          "Description": "Primary diagnosis code (ICD-10 or ICD-9 format)."
+        },
+        {
+          "Field_Name": "ICD_DG_2",
+          "Description": "Secondary diagnosis code (if applicable)."
+        },
+        {
+          "Field_Name": "ICD_DG_3",
+          "Description": "Tertiary diagnosis code (if applicable)."
+        },
+        {
+          "Field_Name": "PAYR_NM",
+          "Description": "Name of the payer or insurance company."
+        }
+      ]
+    }
+  ],
+  "reference_datasets": [],
+  "other_information": []
+}

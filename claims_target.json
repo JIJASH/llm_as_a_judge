@@ -1,0 +1,219 @@
+{
+    "data_dictionary": [
+        {
+            "dataset": "Medical Claims",
+            "columns": [
+                {
+                    "sn": 1,
+                    "column_name": "SOURCE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Claim data sources like 'HUMANA', 'ANTHEM', 'AETNA' etc."
+                },
+                {
+                    "sn": 2,
+                    "column_name": "SN",
+                    "data_type": "NUMBER",
+                    "data_length": 10,
+                    "description": "Claim Identification Number (Primary Key)"
+                },
+                {
+                    "sn": 3,
+                    "column_name": "CLMNUM",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Medical claim number. It is unique identifier for a claim, and it generally applied from Claim Header Num, Claim Line Num, etc."
+                },
+                {
+                    "sn": 4,
+                    "column_name": "CLAIMLINENUMBER",
+                    "data_type": "NUMBER",
+                    "data_length": 4,
+                    "description": "Claim line number"
+                },
+                {
+                    "sn": 5,
+                    "column_name": "CLMTYPE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Claim type like 'MED', 'DEN', 'VIS', 'STD', 'RX-MED' etc."
+                },
+                {
+                    "sn": 6,
+                    "column_name": "CLMTYPEDESC",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Description of claim type i.e. Medical (MED), Dental (DEN), Vision (VIS), Rx-Medical (RX-MED) etc."
+                },
+                {
+                    "sn": 7,
+                    "column_name": "CLMCATEGORY",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "HI=Hospital Inpatient,\nHO=Hospital Outpatient\nPB=Professional\nLB=Lab"
+                },
+                {
+                    "sn": 8,
+                    "column_name": "MEMID",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Member identification number"
+                },
+                {
+                    "sn": 9,
+                    "column_name": "ENRID",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Enrollee identification number"
+                },
+                {
+                    "sn": 10,
+                    "column_name": "RELFLAG",
+                    "data_type": "VARCHAR2",
+                    "data_length": 3,
+                    "description": "Relationship flag to identify member as Enrollee(E), Spouse(S) or Dependent(D)"
+                },
+                {
+                    "sn": 11,
+                    "column_name": "MEMFIRSTNAME",
+                    "data_type": "VARCHAR2",
+                    "data_length": 30,
+                    "description": "Member's first name"
+                },
+                {
+                    "sn": 12,
+                    "column_name": "MEMLASTNAME",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Member's last name"
+                },
+                {
+                    "sn": 13,
+                    "column_name": "GENDER",
+                    "data_type": "VARCHAR2",
+                    "data_length": 1,
+                    "description": "Member's gender"
+                },
+                {
+                    "sn": 14,
+                    "column_name": "DOB",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date of birth"
+                },
+                {
+                    "sn": 15,
+                    "column_name": "ADDR1",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Member Street Address 1"
+                },
+                {
+                    "sn": 16,
+                    "column_name": "ADDR2",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Member Street Address 2"
+                },
+                {
+                    "sn": 17,
+                    "column_name": "CITY",
+                    "data_type": "VARCHAR2",
+                    "data_length": 50,
+                    "description": "Name of city"
+                },
+                {
+                    "sn": 18,
+                    "column_name": "STATE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 2,
+                    "description": "Abbreviation of State"
+                },
+                {
+                    "sn": 19,
+                    "column_name": "ZIP",
+                    "data_type": "VARCHAR2",
+                    "data_length": 15,
+                    "description": "Zip code"
+                },
+                {
+                    "sn": 20,
+                    "column_name": "HOMEPHONE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Residence phone number"
+                },
+                {
+                    "sn": 21,
+                    "column_name": "WORKPHONE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Office phone number"
+                },
+                {
+                    "sn": 22,
+                    "column_name": "FROMDATE",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date of service starts (Admission date for admissions)"
+                },
+                {
+                    "sn": 23,
+                    "column_name": "TODATE",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date of service ends (Discharge date for admissions)"
+                },
+                {
+                    "sn": 24,
+                    "column_name": "SERVICEDATE",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date of service"
+                },
+                {
+                    "sn": 25,
+                    "column_name": "RCVDATE",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date claim received"
+                },
+                {
+                    "sn": 26,
+                    "column_name": "PAIDDATE",
+                    "data_type": "DATE",
+                    "data_length": "NA",
+                    "description": "Date claim paid"
+                },
+                {
+                    "sn": 27,
+                    "column_name": "BILLTYPE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Bill type codes to store claims as Facility(F), Ancillary(A) and Professional(P)."
+                },
+                {
+                    "sn": 28,
+                    "column_name": "POSCODE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Place of service code (HCFA-compatible)"
+                },
+                {
+                    "sn": 29,
+                    "column_name": "POSDESC",
+                    "data_type": "VARCHAR2",
+                    "data_length": 70,
+                    "description": "Place of service description"
+                },
+                {
+                    "sn": 30,
+                    "column_name": "SPECCODE",
+                    "data_type": "VARCHAR2",
+                    "data_length": 20,
+                    "description": "Provider specialty code"
+                }
+            ]
+        }
+    ]
+}

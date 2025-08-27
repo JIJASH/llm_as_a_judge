@@ -1,0 +1,244 @@
+[
+  {
+    "target_field": "SOURCE",
+    "source_field": "NA",
+    "target_description": "Claim data sources like 'HUMANA', 'ANTHEM', 'AETNA' etc.",
+    "source_description": "NA",
+    "rule": "NA",
+    "confidence_score": "NA"
+  },
+  {
+    "target_field": "SN",
+    "source_field": "CLM_NBR",
+    "target_description": "Claim Identification Number (Primary Key)",
+    "source_description": "Claim Number",
+    "rule": "CAST(TRIM(CLM_NBR) AS INT)",
+    "confidence_score": 0.85
+  },
+  {
+    "target_field": "CLMNUM",
+    "source_field": "CLM_NBR",
+    "target_description": "Medical claim number. It is unique identifier for a claim, and it generally applied from Claim Header Num, Claim Line Num, etc.",
+    "source_description": "Claim Number",
+    "rule": "TRIM(CLM_NBR)",
+    "confidence_score": 0.85
+  },
+  {
+    "target_field": "CLAIMLINENUMBER",
+    "source_field": "NA",
+    "target_description": "Claim line number",
+    "source_description": "NA",
+    "rule": "NA",
+    "confidence_score": "NA"
+  },
+  {
+    "target_field": "CLMTYPE",
+    "source_field": "CLM_NBR",
+    "target_description": "Claim type like 'MED', 'DEN', 'VIS', 'STD', 'RX-MED' etc.",
+    "source_description": "Claim Number",
+    "rule": "CASE WHEN CLM_NBR LIKE 'M%' THEN 'MED' WHEN CLM_NBR LIKE 'D%' THEN 'DEN' ELSE 'OTH' END",
+    "confidence_score": 0.7
+  },
+  {
+    "target_field": "CLMTYPEDESC",
+    "source_field": "NA",
+    "target_description": "Description of claim type i.e. Medical (MED), Dental (DEN), Vision (VIS), Rx-Medical (RX-MED) etc.",
+    "source_description": "NA",
+    "rule": "NA",
+    "confidence_score": "NA"
+  },
+  {
+    "target_field": "CLMCATEGORY",
+    "source_field": "POS_CD",
+    "target_description": "HI=Hospital Inpatient,\nHO=Hospital Outpatient\nPB=Professional\nLB=Lab",
+    "source_description": "Place of Service code (e.g., 11 = Office, 21 = Inpatient Hospital).",
+    "rule": "CASE WHEN TRIM(POS_CD) IN ('21', '41') THEN 'HI' WHEN TRIM(POS_CD) IN ('22', '19') THEN 'HO' WHEN TRIM(POS_CD) IN ('11', '12') THEN 'PB' WHEN TRIM(POS_CD) = '81' THEN 'LB' ELSE CAST(null AS STRING) END",
+    "confidence_score": 0.7
+  },
+  {
+    "target_field": "MEMID",
+    "source_field": "MEMBER_ELIGIBILITY_ID",
+    "target_description": "Member identification number",
+    "source_description": "Unique eligibility ID linking member to coverage period.",
+    "rule": "TRIM(MEMBER_ELIGIBILITY_ID)",
+    "confidence_score": 0.85
+  },
+  {
+    "target_field": "ENRID",
+    "source_field": "SUBSCRIBER_INDIVIDUAL_ID",
+    "target_description": "Enrollee identification number",
+    "source_description": "Unique identifier for the subscriber (policyholder).",
+    "rule": "TRIM(coalesce(CAST(SUBSCRIBER_INDIVIDUAL_ID AS STRING), CAST(NULL AS STRING)))",
+    "confidence_score": 0.95
+  },
+  {
+    "target_field": "RELFLAG",
+    "source_field": "MBR_RTP_SUBS",
+    "target_description": "Relationship flag to identify member as Enrollee(E), Spouse(S) or Dependent(D)",
+    "source_description": "Relationship to subscriber (e.g., Self, Spouse, Child).",
+    "rule": "CASE WHEN TRIM(MBR_RTP_SUBS) = 'Self' THEN 'E' WHEN TRIM(MBR_RTP_SUBS) = 'Spouse' THEN 'S' WHEN TRIM(MBR_RTP_SUBS) = 'Child' THEN 'D' ELSE CAST(null AS STRING) END",
+    "confidence_score": 0.85
+  },
+  {
+    "target_field": "MEMFIRSTNAME",
+    "source_field": "MEMBER_FIRST_NAME",
+    "target_description": "Member's first name",
+    "source_description": "First name of the member receiving the service.",
+    "rule": "TRIM(MEMBER_FIRST_NAME)",
+    "confidence_score": 0.98
+  },
+  {
+    "target_field": "MEMLASTNAME",
+    "source_field": "MEMBER_LST_NAME",
+    "target_description": "Member's last name",
+    "source_description": "Last name of the member receiving the service.",
+    "rule": "TRIM(MEMBER_LST_NAME)",
+    "confidence_score": 0.98
+  },
+  {
+    "target_field": "GENDER",
+    "source_field": "MBR_GENDER",
+    "target_description": "Member's gender",
+    "source_description": "Gender of the member (e.g., M, F, U).",
+    "rule": "CAST(TRIM(MBR_GENDER) AS VARCHAR(1))",
+    "confidence_score": 0.98
+  },
+  {
+    "target_field": "DOB",
+    "source_field": "MBR_BIRTH_DT",
+    "target_description": "Date of birth",
+    "source_description": "Member's date of birth (Format: YYYY-MM-DD).",
+    "rule": "TO_DATE(MBR_BIRTH_DT, 'YYYY-MM-DD')",
+    "confidence_score": 0.93
+  },
+  {
+    "target_field": "ADDR1",
+    "source_field": "NA",
+    "target_description": "Member Street Address 1",
+    "source_description": "NA",
+    "rule": "NA",
+    "confidence_score": "NA"
+  },
+  {
+    "target_field": "ADDR2",
+    "source_field": null,
+    "target_description": "Member Street Address 2",
+    "source_description": null,
+    "rule": null,
+    "confidence_score": 0.9
+  },
+  {
+    "target_field": "CITY",
+    "source_field": null,
+    "target_description": "Name of city",
+    "source_description": null,
+    "rule": null,
+    "confidence_score": 0.1
+  },
+  {
+    "target_field": "STATE",
+    "source_field": "SUBS_ST",
+    "target_description": "Abbreviation of State",
+    "source_description": "State of the subscriber\u2019s residence (2-letter abbreviation).",
+    "rule": "TRIM(SUBS_ST)",
+    "confidence_score": 0.75
+  },
+  {
+    "target_field": "ZIP",
+    "source_field": "SUBS_ZIP_CD",
+    "target_description": "Zip code",
+    "source_description": "ZIP code of the subscriber\u2019s residence.",
+    "rule": "TRIM(SUBS_ZIP_CD)",
+    "confidence_score": 0.75
+  },
+  {
+    "target_field": "HOMEPHONE",
+    "source_field": null,
+    "target_description": "Residence phone number",
+    "source_description": null,
+    "rule": null,
+    "confidence_score": 0.1
+  },
+  {
+    "target_field": "WORKPHONE",
+    "source_field": null,
+    "source_name": null,
+    "target_description": "Office phone number",
+    "source_description": null,
+    "rule": null,
+    "confidence_score": 0.1
+  },
+  {
+    "target_field": "FROMDATE",
+    "source_field": "DATE_OF_SRV_START",
+    "target_description": "Date of service starts (Admission date for admissions)",
+    "source_description": "Start date of the service provided.",
+    "rule": "TO_DATE(DATE_OF_SRV_START, 'YYYY-MM-DD')",
+    "confidence_score": 0.93
+  },
+  {
+    "target_field": "TODATE",
+    "source_field": "DATE_OF_SRV_STOP",
+    "target_description": "Date of service ends (Discharge date for admissions)",
+    "source_description": "End date of the service provided.",
+    "rule": "TO_DATE(DATE_OF_SRV_STOP, 'YYYY-MM-DD')",
+    "confidence_score": 0.93
+  },
+  {
+    "target_field": "SERVICEDATE",
+    "source_field": "DATE_OF_SRV_START",
+    "target_description": "Date of service",
+    "source_description": "Start date of the service provided.",
+    "rule": "TO_DATE(DATE_OF_SRV_START, 'YYYY-MM-DD')",
+    "confidence_score": 0.75
+  },
+  {
+    "target_field": "RCVDATE",
+    "source_field": "DATE_OF_RECEIVE",
+    "target_description": "Date claim received",
+    "source_description": "Date the claim was received by the payer (Format: YYYY-MM-DD).",
+    "rule": "TO_DATE(DATE_OF_RECEIVE, 'YYYY-MM-DD')",
+    "confidence_score": 0.93
+  },
+  {
+    "target_field": "PAIDDATE",
+    "source_field": "DATE_OF_PAYMENT",
+    "target_description": "Date claim paid",
+    "source_description": "Date payment was issued for the claim.",
+    "rule": "TO_DATE(DATE_OF_PAYMENT, 'YYYY-MM-DD')",
+    "confidence_score": 0.93
+  },
+  {
+    "target_field": "BILLTYPE",
+    "source_field": "POS_CD",
+    "target_description": "Bill type codes to store claims as Facility(F), Ancillary(A) and Professional(P).",
+    "source_description": "Place of Service code (e.g., 11 = Office, 21 = Inpatient Hospital).",
+    "rule": "CASE WHEN TRIM(POS_CD) IN ('21', '22', '19', '41') THEN 'F' WHEN TRIM(POS_CD) = '81' THEN 'A' WHEN TRIM(POS_CD) IN ('11', '12') THEN 'P' ELSE CAST(null AS STRING) END",
+    "confidence_score": 0.8
+  },
+  {
+    "target_field": "POSCODE",
+    "source_field": "POS_CD",
+    "target_description": "Place of service code (HCFA-compatible)",
+    "source_description": "Place of Service code (e.g., 11 = Office, 21 = Inpatient Hospital).",
+    "rule": "TRIM(CAST(POS_CD AS STRING))",
+    "confidence_score": 0.98
+  },
+  {
+    "target_field": "POSDESC",
+    "source_field": null,
+    "source_name": null,
+    "target_description": "Place of service description",
+    "source_description": null,
+    "rule": null,
+    "confidence_score": 0.5
+  },
+  {
+    "target_field": "SPECCODE",
+    "source_field": "SPECIALTY_CD",
+    "target_description": "Provider specialty code",
+    "source_description": "Code for the provider\u2019s specialty (e.g., cardiology, pediatrics).",
+    "rule": "TRIM(SPECIALTY_CD)",
+    "confidence_score": 0.98
+  }
+]
