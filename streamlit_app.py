@@ -11,51 +11,39 @@ import zipfile
 import time
 from datetime import datetime
 from typing import Dict, List, Any, Optional
-import google.generativeai as genai
+import uuid
+from langsmith import Client, traceable, trace
+from dotenv import load_dotenv
+
+# Vertex AI imports
+import vertexai
+from vertexai.generative_models import GenerativeModel, GenerationConfig, Part
+from google.oauth2 import service_account
+
+# Load environment variables
+load_dotenv()
 
 # Page configuration
 st.set_page_config(
-    page_title="LLM-as-a-Judge Data Mapping Validator",
-    page_icon="🤖",
+    page_title="LLM Data Mapping Validator",
+    page_icon="⚖️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
-# Custom CSS for better styling
+# Minimal CSS
 st.markdown("""
 <style>
     .main-header {
-        font-size: 2.5rem;
-        color: #1f77b4;
-        text-align: center;
-        margin-bottom: 2rem;
-    }
-    .section-header {
-        font-size: 1.5rem;
-        color: #ff7f0e;
-        margin-top: 2rem;
+        font-size: 2rem;
+        font-weight: 600;
         margin-bottom: 1rem;
     }
-    .success-box {
+    .metric-card {
         padding: 1rem;
         border-radius: 0.5rem;
-        background-color: #d4edda;
-        border: 1px solid #c3e6cb;
-        color: #155724;
-    }
-    .error-box {
-        padding: 1rem;
-        border-radius: 0.5rem;
-        background-color: #f8d7da;
-        border: 1px solid #f5c6cb;
-        color: #721c24;
-    }
-    .info-box {
-        padding: 1rem;
-        border-radius: 0.5rem;
-        background-color: #d1ecf1;
-        border: 1px solid #bee5eb;
-        color: #0c5460;
+        background-color: #f8f9fa;
+        border: 1px solid #dee2e6;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -69,6 +57,12 @@ if 'corrected_mappings' not in st.session_state:
     st.session_state.corrected_mappings = []
 if 'feedback_engine' not in st.session_state:
     st.session_state.feedback_engine = None
+if 'langsmith_enabled' not in st.session_state:
+    st.session_state.langsmith_enabled = False
+if 'langsmith_traces' not in st.session_state:
+    st.session_state.langsmith_traces = 0
+if 'langsmith_client' not in st.session_state:
+    st.session_state.langsmith_client = None
 
 print("📦 Streamlit LLM-as-a-Judge imports loaded successfully")
 
@@ -77,107 +71,143 @@ print("📦 Streamlit LLM-as-a-Judge imports loaded successfully")
 # ============================================================================
 
 st.markdown('<h1 class="main-header">🤖 LLM-as-a-Judge Data Mapping Validator</h1>', unsafe_allow_html=True)
-st.markdown('<p style="text-align: center; font-size: 1.2rem; color: #666;">Upload your mapping files and let AI validate your data transformations with reinforcement learning</p>', unsafe_allow_html=True)
+print("LLM Data Mapping Validator loaded")
 
-# Sidebar for configuration
-st.sidebar.header("⚙️ Configuration")
+# ============================================================================
+# API Configuration from Environment
+# ============================================================================
 
-# API Key Configuration
-st.sidebar.subheader("🔑 Gemini API Configuration")
-gemini_api_key = st.sidebar.text_input(
-    "Gemini API Key", 
-    value="AIzaSyBuT08-ZU4rXltrzORu7quwBmbIHK30m_c",
-    type="password",
-    help="Enter your Google Gemini API key"
-)
+# ============================================================================
+# API Configuration - Vertex AI
+# ============================================================================
 
-if gemini_api_key:
-    genai.configure(api_key=gemini_api_key)
-    st.sidebar.success("✅ Gemini API configured")
-else:
-    st.sidebar.error("❌ Please enter your Gemini API key")
+# Load API keys from environment variables or Streamlit secrets
+# This supports both local development (.env) and Streamlit Cloud deployment (secrets)
+def get_config_value(key, default=None):
+    """Get configuration from environment or Streamlit secrets"""
+    # Try Streamlit secrets first (for production deployment)
+    if hasattr(st, 'secrets') and key in st.secrets:
+        return st.secrets[key]
+    # Fall back to environment variables (for local development)
+    return os.getenv(key, default)
+
+# Get configuration
+vertex_ai_project_id = get_config_value("VERTEX_AI_PROJECT_ID")
+vertex_ai_location = get_config_value("VERTEX_AI_LOCATION", "us-central1")
+langsmith_api_key = get_config_value("LANGSMITH_API_KEY")
+
+# Handle service account credentials
+# In Streamlit Cloud: credentials are stored as JSON string in secrets
+# In local dev: credentials are in a file pointed to by path
+vertex_ai_credentials_json = get_config_value("VERTEX_AI_CREDENTIALS")
+vertex_ai_credentials_path = get_config_value("VERTEX_AI_CREDENTIALS_PATH")
+
+if not vertex_ai_project_id:
+    st.error("❌ VERTEX_AI_PROJECT_ID not configured. Please add it to .env file (local) or Streamlit secrets (cloud).")
     st.stop()
 
-# Project configuration
-project_name = st.sidebar.text_input("Project Name", value="LLM_Data_Mapping_Validator")
+# Initialize Vertex AI
+try:
+    credentials = None
+    
+    # Try to get credentials from JSON string (Streamlit Cloud)
+    if vertex_ai_credentials_json:
+        import tempfile
+        # Parse JSON string and create credentials
+        creds_dict = json.loads(vertex_ai_credentials_json) if isinstance(vertex_ai_credentials_json, str) else vertex_ai_credentials_json
+        credentials = service_account.Credentials.from_service_account_info(
+            creds_dict,
+            scopes=['https://www.googleapis.com/auth/cloud-platform']
+        )
+        print("✅ Using credentials from Streamlit secrets")
+    
+    # Fall back to file path (local development)
+    elif vertex_ai_credentials_path:
+        credentials = service_account.Credentials.from_service_account_file(
+            vertex_ai_credentials_path,
+            scopes=['https://www.googleapis.com/auth/cloud-platform']
+        )
+        print("✅ Using credentials from file path")
+    
+    else:
+        st.error("❌ No Vertex AI credentials found. Please configure VERTEX_AI_CREDENTIALS (cloud) or VERTEX_AI_CREDENTIALS_PATH (local).")
+        st.stop()
+    
+    # Initialize Vertex AI with credentials
+    vertexai.init(
+        project=vertex_ai_project_id,
+        location=vertex_ai_location,
+        credentials=credentials
+    )
+    
+    st.session_state.vertex_ai_initialized = True
+    print(f"✅ Vertex AI initialized: {vertex_ai_project_id} @ {vertex_ai_location}")
+    
+except Exception as e:
+    st.error(f"❌ Failed to initialize Vertex AI: {e}")
+    st.stop()
 
-# Main content area with tabs
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["📁 Upload Files", "🔧 Validation Results", "🧠 Human Feedback", "📊 Analytics", "💾 Download"])
+# Configure LangSmith if API key is available (optional - for monitoring only)
+if langsmith_api_key:
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    os.environ["LANGCHAIN_ENDPOINT"] = "https://api.smith.langchain.com"
+    os.environ["LANGCHAIN_API_KEY"] = langsmith_api_key
+    os.environ["LANGCHAIN_PROJECT"] = "llm-judge-streamlit"
+    
+    try:
+        st.session_state.langsmith_client = Client()
+        st.session_state.langsmith_enabled = True
+        print("✅ LangSmith monitoring enabled")
+    except Exception as e:
+        st.session_state.langsmith_enabled = False
+        print(f"⚠️ LangSmith initialization failed (non-critical): {e}")
+else:
+    st.session_state.langsmith_enabled = False
+    print("ℹ️ LangSmith monitoring disabled (no API key provided)")
+
+# ============================================================================
+# STREAMLIT UI
+# ============================================================================
+
+st.markdown('<h1 class="main-header">LLM Data Mapping Validator</h1>', unsafe_allow_html=True)
+
+# Main tabs
+tab1, tab2, tab3, tab4 = st.tabs(["Upload", "Validation", "Feedback", "Analytics"])
 
 with tab1:
-    st.markdown('<h2 class="section-header">📁 File Upload Section</h2>', unsafe_allow_html=True)
-    
-    # System verification section
-    if st.session_state.get('feedback_engine'):
-        with st.expander("🔍 System Verification Status", expanded=False):
-            engine = st.session_state.feedback_engine
-            
-            # Check available contexts
-            available_contexts = list(engine.dataset_contexts.keys())
-            available_contexts = [ctx for ctx in available_contexts if ctx != 'default']
-            
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                st.metric("📚 Available Contexts", len(available_contexts))
-                if available_contexts:
-                    st.write("**Contexts:**")
-                    for ctx in available_contexts:
-                        feedback_count = engine.dataset_contexts[ctx].get('total_feedback_count', 0)
-                        st.write(f"• {ctx}: {feedback_count} feedback entries")
-            
-            with col2:
-                if hasattr(st.session_state, 'target_schema') and st.session_state.target_schema:
-                    st.metric("🎯 Schema Status", "✅ Loaded")
-                    if hasattr(st.session_state, 'target_fields'):
-                        st.write(f"**Target Fields:** {len(st.session_state.target_fields)}")
-                else:
-                    st.metric("🎯 Schema Status", "❌ Not loaded")
-            
-            with col3:
-                st.metric("🧠 RL Engine", "✅ Active" if engine else "❌ Inactive")
-                st.write("**Debug Output:** ✅ Enabled")
+    st.subheader("Upload Files")
     
     col1, col2 = st.columns(2)
     
     with col1:
-        st.subheader("📋 Required Files")
+        st.write("**Required Files**")
         
-        # Mappings file upload
         mappings_file = st.file_uploader(
-            "Upload Mappings JSON (claims_output_from_source_1.json)",
+            "Mappings JSON",
             type=['json'],
-            help="Upload the output mappings file that needs validation"
+            key="upload_mappings"
         )
         
-        # Source schema upload
         source_schema_file = st.file_uploader(
-            "Upload Source Schema JSON (claims_source_1.json)",
+            "Source Schema JSON",
             type=['json'],
-            help="Upload the source data schema/dictionary"
+            key="upload_source"
         )
         
-        # Target schema upload
         target_schema_file = st.file_uploader(
-            "Upload Target Schema JSON (claims_target.json)",
+            "Target Schema JSON",
             type=['json'],
-            help="Upload the target data schema/dictionary"
+            key="upload_target"
         )
     
     with col2:
-        st.subheader("🧠 Optional Feedback Files")
+        st.write("**Optional Files**")
         
-        # Engineer feedback upload
         feedback_file = st.file_uploader(
-            "Upload Engineer Feedback JSON (Optional)",
+            "Engineer Feedback JSON (Optional)",
             type=['json'],
-            help="Upload previous engineer feedback for reinforcement learning (optional)"
+            key="upload_feedback"
         )
-        
-        st.info("""
-        **💡 Tip:** If you have previous engineer feedback, uploading it will enable 
-        reinforcement learning to improve validation quality based on past corrections.
-        """)
 
 # Process uploaded files
 mappings = None
@@ -199,8 +229,7 @@ if mappings_file and source_schema_file and target_schema_file:
         target_schema_content = target_schema_file.read().decode('utf-8')
         target_schema = json.loads(target_schema_content)
         
-        # Process source schema - Updated for actual schema structure
-        # Handle the actual structure: data_dictionaries -> rows -> Field_Name
+        # Process source schema
         for dataset in source_schema.get('data_dictionaries', []):
             rows = dataset.get('rows', [])
             
@@ -209,8 +238,8 @@ if mappings_file and source_schema_file and target_schema_file:
                 if field_name:
                     source_fields[field_name] = {
                         'name': field_name,
-                        'data_type': row.get('data_type', ''),  # May not exist in your schema
-                        'size': row.get('size', ''),            # May not exist in your schema
+                        'data_type': row.get('data_type', ''),
+                        'size': row.get('size', ''),
                         'description': row.get('Description', ''),
                         'dataset': dataset.get('dataset', '')
                     }
@@ -232,13 +261,7 @@ if mappings_file and source_schema_file and target_schema_file:
             feedback_content = feedback_file.read().decode('utf-8')
             feedback_data = json.loads(feedback_content)
         
-        st.success(f"""
-        ✅ **Files loaded successfully!**
-        - 📋 Mappings: {len(mappings)} entries
-        - 📥 Source fields: {len(source_fields)} fields  
-        - 📤 Target fields: {len(target_fields)} fields
-        - 🧠 Feedback: {'Loaded' if feedback_data else 'Not provided'}
-        """)
+        st.success(f"Files loaded: {len(mappings)} mappings, {len(source_fields)} source fields, {len(target_fields)} target fields")
         
         # Store in session state
         st.session_state.mappings = mappings
@@ -247,104 +270,53 @@ if mappings_file and source_schema_file and target_schema_file:
         st.session_state.source_schema = source_schema
         st.session_state.target_schema = target_schema
         st.session_state.feedback_data = feedback_data
-        st.session_state.project_name = project_name
         
     except json.JSONDecodeError as e:
-        st.error(f"❌ **JSON parsing error:** {str(e)}")
+        st.error(f"JSON parsing error: {str(e)}")
         st.stop()
     except Exception as e:
-        st.error(f"❌ **File processing error:** {str(e)}")
+        st.error(f"File processing error: {str(e)}")
         st.stop()
         
 else:
-    st.warning("⚠️ Please upload all required files (Mappings, Source Schema, Target Schema) to proceed.")
+    st.warning("Please upload all required files to proceed")
     st.stop()
 
-
-# ============================================================================
-# STREAMLIT UI: Validation Trigger and Progress
-# ============================================================================
-
-# Continue with the same tab context
+# Validation controls
 with tab1:
     st.markdown("---")
-    st.subheader("🚀 Start Validation")
+    st.subheader("Start Validation")
     
-    # Validation settings
-    col1, col2, col3 = st.columns(3)
+    col1, col2 = st.columns(2)
     
     with col1:
         max_mappings = st.number_input(
             "Max mappings to validate", 
             min_value=1, 
             max_value=len(mappings) if mappings else 100,
-            value=min(len(mappings) if mappings else 10, 10),
-            help="Limit the number of mappings to validate for testing"
+            value=min(len(mappings) if mappings else 10, 10)
         )
     
     with col2:
-        enable_debug = st.checkbox(
-            "Enable debug mode", 
-            value=False,
-            help="Show detailed LLM response information"
-        )
-    
-    with col3:
-        enable_reinforcement = st.checkbox(
-            "Enable reinforcement learning",
-            value=bool(feedback_data),
-            disabled=not bool(feedback_data),
-            help="Use engineer feedback to improve validation quality"
-        )
+        enable_debug = st.checkbox("Enable debug mode", value=False)
     
     # Validation button
-    if st.button("🤖 Start LLM Validation", type="primary", use_container_width=True):
+    if st.button("Start Validation", type="primary", use_container_width=True):
         if not mappings:
-            st.error("❌ No mappings loaded. Please upload files first.")
+            st.error("No mappings loaded")
         else:
-            # Store validation settings
             st.session_state.max_mappings = max_mappings
             st.session_state.enable_debug = enable_debug
-            st.session_state.enable_reinforcement = enable_reinforcement
-            
-            # Initialize progress tracking
+            st.session_state.enable_reinforcement = bool(feedback_data)
             st.session_state.validation_in_progress = True
             st.session_state.validation_completed = False
-            
-            # Show progress message
-            st.info("🔄 **Validation started!** Please switch to the 'Validation Results' tab to see progress.")
-            
-            # Rerun to update the UI
+            st.info("Validation started. Switch to Validation tab")
             st.rerun()
 
-# Display file preview if loaded
-if mappings and source_fields and target_fields:
-    st.markdown("---")
-    st.subheader("👀 Data Preview")
-    
-    preview_col1, preview_col2, preview_col3 = st.columns(3)
-    
-    with preview_col1:
-        st.write("**Sample Mapping:**")
-        if mappings:
-            sample_mapping = mappings[0]
-            st.json({k: str(v)[:100] + ("..." if len(str(v)) > 100 else "") for k, v in sample_mapping.items()})
-    
-    with preview_col2:
-        st.write("**Sample Source Field:**")
-        if source_fields:
-            sample_source = list(source_fields.items())[0]
-            st.json({sample_source[0]: sample_source[1]})
-    
-    with preview_col3:
-        st.write("**Sample Target Field:**")
-        if target_fields:
-            sample_target = list(target_fields.items())[0]
-            st.json({sample_target[0]: sample_target[1]})
-
-
 # ============================================================================
-# CELL 8: LLM Validation Functions (Enhanced with Schema-Based Detection)
+# Validation Functions
+# ============================================================================
+
 # ============================================================================
 
 def format_field_for_display(field_value):
@@ -426,51 +398,54 @@ def post_process_llm_result(llm_result, original_mapping):
     return llm_result
 
 # Enhanced Gemini API integration
+@traceable(name="call_gemini_api")
 def call_gemini_api(prompt, mapping_data):
     """Call Gemini API for LLM-based validation with enhanced error handling"""
+    trace_id = str(uuid.uuid4())
+    
     try:
-        # Initialize Gemini model
-        model = genai.GenerativeModel('gemini-2.0-flash')
-        
-        # Prepare simplified data to avoid token limits
-        simplified_data = {
-            "mapping_to_validate": mapping_data.get("mapping_to_validate", {}),
-            "target_schema_info": mapping_data.get("target_schema_info", {}),
-            "source_schema_info": mapping_data.get("source_schema_info", {}),
-            # Only include top 3 potential matches to reduce size
-            "potential_source_matches": dict(list(mapping_data.get("potential_source_matches", {}).items())[:3])
-        }
-        
-        # Generate content with Gemini - increased token limit
-        generation_config = genai.types.GenerationConfig(
-            temperature=0.0,
-            top_p=0.7,
-            top_k=5,
-            max_output_tokens=5000,
-        )
-        
-        # Configure safety settings to allow data placeholders like "NA"
-        safety_settings = [
-            {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
-            },
-            {
-                "category": "HARM_CATEGORY_HATE_SPEECH", 
-                "threshold": "BLOCK_NONE"
-            },
-            {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-            },
-            {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
+        with trace(
+            name="vertex_ai_request_preparation",
+            trace_id=trace_id,
+            metadata={
+                "mapping_count": 1,
+                "has_source_schema": bool(mapping_data.get("source_schema_info")),
+                "has_target_schema": bool(mapping_data.get("target_schema_info"))
             }
-        ]
-        
-        # Combine prompt and data with explicit note about "NA" being safe
-        full_prompt = f"""{prompt}
+        ):
+            # Initialize Vertex AI Gemini model
+            model = GenerativeModel('gemini-2.5-pro')
+            
+            # Prepare simplified data to avoid token limits
+            simplified_data = {
+                "mapping_to_validate": mapping_data.get("mapping_to_validate", {}),
+                "target_schema_info": mapping_data.get("target_schema_info", {}),
+                "source_schema_info": mapping_data.get("source_schema_info", {}),
+                # Only include top 3 potential matches to reduce size
+                "potential_source_matches": dict(list(mapping_data.get("potential_source_matches", {}).items())[:3])
+            }
+            
+            # Configure generation parameters for Vertex AI
+            generation_config = GenerationConfig(
+                temperature=0.0,
+                top_p=0.7,
+                top_k=5,
+                max_output_tokens=8192,  # Vertex AI supports higher limits
+                candidate_count=1,
+            )
+            
+            # Vertex AI safety settings
+            from vertexai.generative_models import HarmCategory, HarmBlockThreshold
+            
+            safety_settings = {
+                HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.BLOCK_NONE,
+                HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.BLOCK_NONE,
+                HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.BLOCK_NONE,
+                HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE,
+            }
+            
+            # Combine prompt and data with explicit note about "NA" being safe
+            full_prompt = f"""{prompt}
 
 **IMPORTANT REMINDER:**
 - "NA" is a standard data placeholder meaning "Not Applicable" or "Not Available"
@@ -480,33 +455,57 @@ def call_gemini_api(prompt, mapping_data):
 Data to validate:
 {json.dumps(simplified_data, indent=2)}"""
         
-        response = model.generate_content(
-            full_prompt,
-            generation_config=generation_config,
-            safety_settings=safety_settings
-        )
+        with trace(
+            name="vertex_ai_api_call",
+            trace_id=trace_id,
+            metadata={
+                "model": "gemini-1.5-pro",
+                "temperature": 0.0,
+                "max_output_tokens": 8192,
+                "prompt_length": len(full_prompt),
+                "project": os.getenv("VERTEX_AI_PROJECT_ID"),
+                "location": os.getenv("VERTEX_AI_LOCATION", "us-central1")
+            }
+        ):
+            response = model.generate_content(
+                full_prompt,
+                generation_config=generation_config,
+                safety_settings=safety_settings
+            )
         
         # Check if response was generated successfully
-        if response.candidates and len(response.candidates) > 0:
-            candidate = response.candidates[0]
-            if hasattr(candidate, 'finish_reason') and candidate.finish_reason == 1:  # STOP
-                llm_response = response.text
-                
+        if response and response.text:
+            llm_response = response.text
+            
+            with trace(
+                name="vertex_ai_response_processing",
+                trace_id=trace_id,
+                metadata={
+                    "response_length": len(llm_response),
+                    "success": True
+                }
+            ):
                 print(f"🔍 Debug - Raw LLM Response (first 200 chars): {llm_response[:200]}...")
                 return llm_response
-            else:
-                error_msg = f"Gemini response incomplete, finish_reason: {candidate.finish_reason}"
-                print(f"❌ Gemini API Error: {error_msg}")
-                return None
         else:
-            error_msg = "Gemini API returned empty response"
-            print(f"❌ Gemini API Error: {error_msg}")
-            return None
+            error_msg = "Vertex AI returned empty response"
+            with trace(
+                name="vertex_ai_error",
+                trace_id=trace_id,
+                metadata={"error": error_msg, "success": False}
+            ):
+                print(f"❌ Vertex AI Error: {error_msg}")
+                return None
             
     except Exception as e:
         error_msg = f"Exception: {str(e)}"
-        print(f"❌ Gemini API Exception: {error_msg}")
-        return None
+        with trace(
+            name="gemini_error",
+            trace_id=trace_id,
+            metadata={"error": error_msg, "success": False}
+        ):
+            print(f"❌ Gemini API Exception: {error_msg}")
+            return None
 
 def create_validation_prompt():
     """Create an enhanced LLM prompt for strict schema and mapping validation with healthcare data expertise and advanced Spark SQL rule validation"""
@@ -703,46 +702,59 @@ Before providing your final validation result, think through each step systemati
 """
 
 # Enhanced LLM validation with reinforcement learning integration
+@traceable(name="validate_mapping_with_llm")
 def validate_mapping_with_llm(mapping, source_fields, target_fields):
     """Use LLM to validate and correct a single mapping with reinforcement learning integration"""
     
-    # Prepare context for LLM
-    target_field = mapping.get('target_field', '')
-    source_field = mapping.get('source_field', '')
+    # Increment LangSmith trace counter if enabled
+    if st.session_state.langsmith_enabled:
+        st.session_state.langsmith_traces += 1
     
-    # Handle source_field as array or string
-    if isinstance(source_field, list):
-        source_field_str = ', '.join(source_field) if source_field else ''
-        primary_source_field = source_field[0] if source_field else ''
-    else:
-        source_field_str = source_field or ''
-        primary_source_field = source_field or ''
-    
-    # *** REINFORCEMENT LEARNING INTEGRATION ***
-    # Extract dataset type from schema metadata (not hardcoded patterns)
-    dataset_type = get_dataset_type_from_mapping(mapping, target_fields)
-    
-    print(f"🧠 RL-Enhanced Validation: {target_field} -> {source_field_str} [{dataset_type}]")
-    
-    # Get relevant schema information
-    target_schema_info = target_fields.get(target_field, {})
-    
-    # Handle multiple source fields in schema lookup
-    source_schema_info = {}
-    if isinstance(source_field, list):
-        # Combine info from all source fields
-        for sf in source_field:
-            if sf in source_fields:
-                if not source_schema_info:
-                    source_schema_info = source_fields[sf].copy()
-                else:
-                    # Combine descriptions and other info
-                    existing_desc = source_schema_info.get('description', '')
-                    new_desc = source_fields[sf].get('description', '')
-                    if new_desc and new_desc not in existing_desc:
-                        source_schema_info['description'] = f"{existing_desc}; {new_desc}" if existing_desc else new_desc
-    else:
-        source_schema_info = source_fields.get(primary_source_field, {}) if primary_source_field else {}
+    with trace(
+        name="validation_initialization",
+        metadata={
+            "target_field": mapping.get('target_field', ''),
+            "source_field": str(mapping.get('source_field', '')),
+            "langsmith_enabled": st.session_state.langsmith_enabled
+        }
+    ):
+        # Prepare context for LLM
+        target_field = mapping.get('target_field', '')
+        source_field = mapping.get('source_field', '')
+        
+        # Handle source_field as array or string
+        if isinstance(source_field, list):
+            source_field_str = ', '.join(source_field) if source_field else ''
+            primary_source_field = source_field[0] if source_field else ''
+        else:
+            source_field_str = source_field or ''
+            primary_source_field = source_field or ''
+        
+        # *** REINFORCEMENT LEARNING INTEGRATION ***
+        # Extract dataset type from schema metadata (not hardcoded patterns)
+        dataset_type = get_dataset_type_from_mapping(mapping, target_fields)
+        
+        print(f"🧠 RL-Enhanced Validation: {target_field} -> {source_field_str} [{dataset_type}]")
+        
+        # Get relevant schema information
+        target_schema_info = target_fields.get(target_field, {})
+        
+        # Handle multiple source fields in schema lookup
+        source_schema_info = {}
+        if isinstance(source_field, list):
+            # Combine info from all source fields
+            for sf in source_field:
+                if sf in source_fields:
+                    if not source_schema_info:
+                        source_schema_info = source_fields[sf].copy()
+                    else:
+                        # Combine descriptions and other info
+                        existing_desc = source_schema_info.get('description', '')
+                        new_desc = source_fields[sf].get('description', '')
+                        if new_desc and new_desc not in existing_desc:
+                            source_schema_info['description'] = f"{existing_desc}; {new_desc}" if existing_desc else new_desc
+        else:
+            source_schema_info = source_fields.get(primary_source_field, {}) if primary_source_field else {}
     
     # Find potential source matches for better context (limit to 3)
     potential_matches = {}
@@ -1533,7 +1545,7 @@ print("📚 The system will now use historical feedback to improve validation qu
 # ============================================================================
 
 with tab2:
-    st.markdown('<h2 class="section-header">🔧 Validation Results</h2>', unsafe_allow_html=True)
+    st.subheader("Validation Results")
     
     # Check if validation should start
     if st.session_state.get('validation_in_progress', False) and not st.session_state.get('validation_completed', False):
@@ -1548,7 +1560,7 @@ with tab2:
         # Limit mappings for validation
         mappings_to_validate = mappings[:max_mappings]
         
-        st.info(f"🤖 **Starting LLM validation for {len(mappings_to_validate)} mappings...**")
+        st.info(f"Validating {len(mappings_to_validate)} mappings...")
         
         # Create progress tracking
         progress_bar = st.progress(0)
@@ -1565,7 +1577,7 @@ with tab2:
             # Update progress
             progress = (i + 1) / len(mappings_to_validate)
             progress_bar.progress(progress)
-            status_text.text(f"🔍 Validating {i+1}/{len(mappings_to_validate)}: {target_field}")
+            status_text.text(f"Validating {i+1}/{len(mappings_to_validate)}: {target_field}")
             
             try:
                 # Get LLM-powered validation and correction
@@ -1593,18 +1605,12 @@ with tab2:
                 log_entry['dataset_type_used'] = rl_metadata.get('dataset_type', 'unknown')
                 log_entry['reinforcement_applied'] = rl_metadata.get('reinforcement_applied', False)
                 log_entry['feedback_entries_used'] = rl_metadata.get('feedback_entries_used', 0)
-                log_entry['rl_context_available'] = rl_metadata.get('reinforcement_applied', False)
                 
                 validation_logs.append(log_entry)
                 corrected_mappings.append(corrected_mapping)
                 
-                # Show debug info if enabled
-                if enable_debug and i < 3:  # Show debug for first 3 mappings only
-                    with st.expander(f"🔍 Debug Info - {target_field}"):
-                        st.json(validation)
-                
             except Exception as e:
-                st.error(f"❌ Error validating {target_field}: {str(e)}")
+                st.error(f"Error validating {target_field}: {str(e)}")
                 # Add error entry
                 error_log = {
                     'mapping_id': i + 1,
@@ -1619,7 +1625,7 @@ with tab2:
         
         # Complete validation
         progress_bar.progress(1.0)
-        status_text.text("✅ Validation completed!")
+        status_text.text("Validation completed")
         
         # Store results in session state
         st.session_state.validation_logs = validation_logs
@@ -1627,10 +1633,7 @@ with tab2:
         st.session_state.validation_completed = True
         st.session_state.validation_in_progress = False
         
-        # Show completion message
-        st.success(f"🎉 **Validation completed!** Processed {len(validation_logs)} mappings.")
-        
-        # Auto-rerun to show results
+        st.success(f"Processed {len(validation_logs)} mappings")
         st.rerun()
     
     # Display validation results if completed
@@ -1647,59 +1650,109 @@ with tab2:
             # Display summary statistics
             col1, col2, col3, col4, col5 = st.columns(5)
             col1.metric("✅ Valid", valid_count)
-            col2.metric("� Corrected", corrected_count)
+            col2.metric("🔧 Corrected", corrected_count)
             col3.metric("❌ Invalid", invalid_count)
             col4.metric("🚫 Errors", error_count)
             col5.metric("📊 Total", len(validation_logs))
             
-            # Interactive results table
-            st.subheader("📋 Validation Results (Editable)")
+            st.markdown("---")
             
-            # Create editable dataframe
-            results_df = pd.DataFrame([
-                {
-                    'ID': log.get('mapping_id', ''),
-                    'Target Field': log.get('target_field', ''),
-                    'Status': log.get('validation_status', ''),
-                    'Score': log.get('validation_score', 0),
-                    'Original Source': format_field_for_display(log.get('original_source_field', '')),
-                    'Corrected Source': format_field_for_display(log.get('corrected_source_field', '')),
-                    'Issues': len(log.get('issues_found', [])),
-                    'Changes': len(log.get('changes_made', []))
-                }
-                for log in validation_logs
-            ])
+            # Detailed view
+            st.subheader("Detailed View")
             
-            # Display editable table
-            edited_df = st.data_editor(
-                results_df,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Status": st.column_config.SelectboxColumn(
-                        "Status",
-                        options=["VALID", "CORRECTED", "INVALID", "ERROR"]
-                    ),
-                    "Score": st.column_config.NumberColumn(
-                        "Score",
-                        min_value=0.0,
-                        max_value=10.0,
-                        step=0.1
-                    )
-                }
-            )
-            
-            # Show detailed view for selected mapping
-            st.subheader("🔍 Detailed View")
+            # Field selector
             selected_id = st.selectbox(
-                "Select mapping to view details:",
+                "Select mapping:",
                 options=[log.get('mapping_id', i+1) for i, log in enumerate(validation_logs)],
                 format_func=lambda x: f"#{x}: {next((log.get('target_field', 'Unknown') for log in validation_logs if log.get('mapping_id') == x), 'Unknown')}"
             )
             
             if selected_id:
                 selected_log = next((log for log in validation_logs if log.get('mapping_id') == selected_id), None)
+                
                 if selected_log:
+                    # Status and score at top
+                    status_col, score_col, conf_col = st.columns(3)
+                    with status_col:
+                        status = selected_log.get('validation_status', 'UNKNOWN')
+                        status_emoji = {"VALID": "✅", "CORRECTED": "🔧", "INVALID": "❌", "ERROR": "🚫"}.get(status, "❓")
+                        st.metric("Status", f"{status_emoji} {status}")
+                    with score_col:
+                        st.metric("Validation Score", f"{selected_log.get('validation_score', 0):.1f}/10")
+                    with conf_col:
+                        # Get confidence from mapping
+                        mapping_id = selected_log.get('mapping_id')
+                        confidence = None
+                        if st.session_state.corrected_mappings:
+                            for m in st.session_state.corrected_mappings:
+                                if m.get('target_field') == selected_log.get('target_field'):
+                                    conf_value = m.get('confidence_score', 0)
+                                    # Convert to float if it's a string
+                                    try:
+                                        confidence = float(conf_value) if conf_value else None
+                                    except (ValueError, TypeError):
+                                        confidence = None
+                                    break
+                        
+                        if confidence is not None:
+                            st.metric("Confidence Score", f"{confidence:.1f}")
+                        else:
+                            st.metric("Confidence Score", "N/A")
+                    
+                    st.markdown("---")
+                    
+                    # Field mapping details
+                    st.write("**Field Mapping Details**")
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        st.write("**Target Field:**")
+                        st.code(selected_log.get('target_field', 'N/A'))
+                        
+                        st.write("**Target Description:**")
+                        # Get target description from mapping
+                        target_desc = "N/A"
+                        if st.session_state.corrected_mappings:
+                            for m in st.session_state.corrected_mappings:
+                                if m.get('target_field') == selected_log.get('target_field'):
+                                    target_desc = m.get('target_description', 'N/A')
+                                    break
+                        st.text(target_desc)
+                        
+                        st.write("**Original Source Field:**")
+                        st.code(format_field_for_display(selected_log.get('original_source_field', 'N/A')))
+                        
+                        st.write("**Corrected Source Field:**")
+                        st.code(format_field_for_display(selected_log.get('corrected_source_field', 'N/A')))
+                    
+                    with col2:
+                        st.write("**Source Description:**")
+                        # Get source description from mapping
+                        source_desc = "N/A"
+                        if st.session_state.corrected_mappings:
+                            for m in st.session_state.corrected_mappings:
+                                if m.get('target_field') == selected_log.get('target_field'):
+                                    source_desc = m.get('source_description', 'N/A')
+                                    break
+                        st.text(source_desc)
+                        
+                        st.write("**Transformation Rule:**")
+                        # Get rule from mapping
+                        rule = "N/A"
+                        if st.session_state.corrected_mappings:
+                            for m in st.session_state.corrected_mappings:
+                                if m.get('target_field') == selected_log.get('target_field'):
+                                    rule = m.get('rule', 'N/A')
+                                    break
+                        st.code(rule, language="sql")
+                        
+                        st.write("**Dataset Type:**")
+                        st.text(selected_log.get('dataset_type_used', 'unknown'))
+                    
+                    st.markdown("---")
+                    
+                    # Validation analysis
+                    st.write("**Validation Analysis**")
                     col1, col2 = st.columns(2)
                     
                     with col1:
@@ -1709,7 +1762,7 @@ with tab2:
                             for i, issue in enumerate(issues, 1):
                                 st.write(f"{i}. {issue}")
                         else:
-                            st.write("No issues found")
+                            st.info("No issues found")
                     
                     with col2:
                         st.write("**Changes Made:**")
@@ -1718,45 +1771,26 @@ with tab2:
                             for i, change in enumerate(changes, 1):
                                 st.write(f"{i}. {change}")
                         else:
-                            st.write("No changes made")
+                            st.info("No changes made")
                     
-                    # Show LLM reasoning if available
-                    if selected_log.get('llm_reasoning'):
-                        st.write("**LLM Reasoning:**")
-                        st.write(selected_log['llm_reasoning'])
+                    # Additional details in expanders
+                    with st.expander("LLM Reasoning", expanded=False):
+                        reasoning = selected_log.get('llm_reasoning', 'No reasoning available')
+                        st.write(reasoning)
                     
-                    # Show reinforcement learning debug information
-                    st.subheader("🧠 Reinforcement Learning Debug Info")
-                    rl_col1, rl_col2 = st.columns(2)
-                    
-                    with rl_col1:
-                        st.write("**Dataset Context Used:**")
-                        st.write(f"• Dataset Type: {selected_log.get('dataset_type_used', 'Unknown')}")
-                        st.write(f"• RL Applied: {'✅ Yes' if selected_log.get('reinforcement_applied', False) else '❌ No'}")
-                        st.write(f"• Field-specific Feedback: {selected_log.get('feedback_entries_used', 0)} entries")
-                    
-                    with rl_col2:
-                        st.write("**Context Availability:**")
-                        st.write(f"• Context Available: {'✅ Yes' if selected_log.get('rl_context_available', False) else '❌ No'}")
-                        
-                        # Show available contexts
-                        if st.session_state.feedback_engine:
-                            available_contexts = list(st.session_state.feedback_engine.dataset_contexts.keys())
-                            st.write(f"• Available Contexts: {', '.join(available_contexts)}")
-                            
-                            # Show total feedback count for this dataset
-                            dataset_type = selected_log.get('dataset_type_used', 'unknown')
-                            if dataset_type in st.session_state.feedback_engine.dataset_contexts:
-                                total_feedback = st.session_state.feedback_engine.dataset_contexts[dataset_type].get('total_feedback_count', 0)
-                                st.write(f"• Total {dataset_type} Feedback: {total_feedback} entries")
+                    if selected_log.get('reinforcement_applied'):
+                        with st.expander("Reinforcement Learning Details", expanded=False):
+                            st.write(f"**Feedback Entries Used:** {selected_log.get('feedback_entries_used', 0)}")
+                            st.write(f"**Dataset Type:** {selected_log.get('dataset_type_used', 'unknown')}")
+                            if selected_log.get('reinforcement_metadata'):
+                                st.json(selected_log['reinforcement_metadata'])
         else:
-            st.info("No validation results available. Please start validation first.")
+            st.info("No validation results")
     
     else:
-        st.info("👆 **Ready to validate!** Go to the 'Upload Files' tab and click 'Start LLM Validation' to begin.")
+        st.info("Ready to validate. Go to Upload tab and start validation")
         
-        # Reset button
-        if st.button("🔄 Reset Validation", type="secondary"):
+        if st.button("Reset Validation"):
             st.session_state.validation_completed = False
             st.session_state.validation_in_progress = False
             st.session_state.validation_logs = []
@@ -1765,253 +1799,55 @@ with tab2:
 
 
 
+
 # ============================================================================
 # STREAMLIT: Human-in-the-Loop Feedback System
 # ============================================================================
 
 with tab3:
-    st.markdown('<h2 class="section-header">🧠 Human-in-the-Loop Feedback System</h2>', unsafe_allow_html=True)
+    st.subheader("Feedback System")
     
     if st.session_state.get('validation_completed', False):
         validation_logs = st.session_state.get('validation_logs', [])
-        corrected_mappings = st.session_state.get('corrected_mappings', [])
         
         if validation_logs:
-            # Create main tabs for different feedback modes
-            feedback_mode_tab1, feedback_mode_tab2 = st.tabs(["🔧 Direct Field Editor", "📝 Validation Review"])
-            
-            with feedback_mode_tab1:
-                st.markdown('<h3 class="section-header">🔧 Human-in-the-Loop Field Editor</h3>', unsafe_allow_html=True)
-                st.info("💡 **Direct Editing**: Review and correct ANY field mapping. Only edit what needs fixing!")
-                
-                # Show ALL validation results for editing
-                if validation_logs:
-                    st.markdown(f"### � All Validation Results ({len(validation_logs)} fields)")
-                    st.info("💡 **Tip**: You can edit ANY field below. Only check 'needs correction' for fields you want to change.")
-                    
-                    # Group fields by status for organization
-                    failed_fields = [log for log in validation_logs if log.get('validation_status') in ['FAIL', 'UNKNOWN']]
-                    corrected_fields = [log for log in validation_logs if log.get('validation_status') == 'CORRECTED']
-                    passed_fields = [log for log in validation_logs if log.get('validation_status') == 'PASS']
-                    
-                    # Show summary stats
-                    col1, col2, col3, col4 = st.columns(4)
-                    col1.metric("🚨 Need Review", len(failed_fields))
-                    col2.metric("✅ Corrected", len(corrected_fields))
-                    col3.metric("✅ Passed", len(passed_fields))
-                    col4.metric("📊 Total", len(validation_logs))
-                    
-                    # Show ALL fields in a single editable list
-                    st.markdown("---")
-                    st.markdown("### � Edit Any Field")
-                    
-                    # Process ALL validation logs, not just failed ones
-                    for idx, log in enumerate(validation_logs):
-                        with st.expander(f"📋 {log['target_field']} - {log.get('validation_status', 'UNKNOWN')} (Score: {log.get('validation_score', 0)})", expanded=False):
-                            col1, col2 = st.columns([2, 3])
-                            
-                            with col1:
-                                st.markdown("**Current Status:**")
-                                status_color = "🔴" if log.get('validation_status') in ['FAIL', 'UNKNOWN'] else "�" if log.get('validation_status') == 'PASS' else "🟡"
-                                st.markdown(f"{status_color} **Status**: {log.get('validation_status', 'UNKNOWN')}")
-                                st.markdown(f"📊 **Score**: {log.get('validation_score', 0)}")
-                                st.markdown(f"🎯 **Target**: {log['target_field']}")
-                                st.markdown(f"📥 **Source**: {log.get('original_source_field', 'N/A')}")
-                                st.markdown(f"🔄 **Rule**: {log.get('transformation_rule', 'N/A')}")
-                                
-                                # Show LLM reasoning if available
-                                reasoning = log.get('reasoning', '')
-                                if reasoning:
-                                    st.markdown("**LLM Reasoning:**")
-                                    if isinstance(reasoning, str):
-                                        display_reasoning = reasoning[:200] + "..." if len(reasoning) > 200 else reasoning
-                                    else:
-                                        display_reasoning = str(reasoning)[:200] + "..."
-                                    st.text_area("LLM Reasoning Preview", value=display_reasoning, height=80, disabled=True, key=f"reasoning_{idx}_all", label_visibility="collapsed")
-                            
-                            with col2:
-                                st.markdown("**🔧 Correction Interface:**")
-                                
-                                # Smart correction type selection
-                                correction_needed = st.checkbox(
-                                    f"This field needs correction",
-                                    key=f"needs_correction_{idx}_all",
-                                    help="Check this if you want to provide corrections for this field"
-                                )
-                                
-                                if correction_needed:
-                                    # Current values for reference
-                                    current_source = log.get('original_source_field', 'N/A')
-                                    current_rule = log.get('transformation_rule', 'N/A')
-                                    
-                                    # What to correct
-                                    st.markdown("**What needs fixing?**")
-                                    fix_source = st.checkbox("Fix Source Field", key=f"fix_source_{idx}_all")
-                                    fix_rule = st.checkbox("Fix Transformation Rule", key=f"fix_rule_{idx}_all")
-                                    
-                                    # Conditional correction fields
-                                    corrected_source = current_source
-                                    corrected_rule = current_rule
-                                    
-                                    if fix_source:
-                                        corrected_source = st.text_input(
-                                            "Corrected Source Field:",
-                                            value=current_source if current_source not in ['N/A', 'NA'] else '',
-                                            key=f"corrected_source_{idx}_all",
-                                            help="Enter the correct source field name"
-                                        )
-                                    
-                                    if fix_rule:
-                                        corrected_rule = st.text_area(
-                                            "Corrected Transformation Rule:",
-                                            value=current_rule if current_rule not in ['N/A', 'NA'] else '',
-                                            key=f"corrected_rule_{idx}_all",
-                                            help="Enter the correct transformation logic",
-                                            height=80
-                                        )
-                                    
-                                    # Simplified feedback fields
-                                    st.markdown("**Correction Details:**")
-                                    
-                                    issue_description = st.text_area(
-                                        "What was the issue?",
-                                        key=f"issue_desc_{idx}_all",
-                                        height=60,
-                                        help="Briefly describe what was wrong",
-                                        placeholder="e.g., Wrong source field, incorrect transformation logic, missing business rule..."
-                                    )
-                                    
-                                    solution_description = st.text_area(
-                                        "How was it fixed?",
-                                        key=f"solution_desc_{idx}_all",
-                                        height=60,
-                                        help="Explain your correction",
-                                        placeholder="e.g., Changed source from X to Y because..., Updated rule to handle nulls..."
-                                    )
-                                    
-                                    # Priority and confidence
-                                    col_priority, col_confidence = st.columns(2)
-                                    with col_priority:
-                                        priority = st.selectbox(
-                                            "Priority:",
-                                            ["HIGH", "MEDIUM", "LOW"],
-                                            index=1,
-                                            key=f"priority_{idx}_all"
-                                        )
-                                    
-                                    with col_confidence:
-                                        confidence = st.slider(
-                                            "Confidence (1-10):",
-                                            1, 10, 8,
-                                            key=f"confidence_{idx}_all"
-                                        )
-                                    
-                                    # Submit correction
-                                    if st.button(f"💾 Submit Correction for {log['target_field']}", key=f"submit_{idx}_all"):
-                                        # Prepare correction data
-                                        correction_data = {
-                                            "target_field": log['target_field'],
-                                            "original_source": log.get('original_source_field', 'N/A'),
-                                            "original_rule": log.get('transformation_rule', 'N/A'),
-                                            "corrected_source": corrected_source,
-                                            "corrected_rule": corrected_rule,
-                                            "issue_description": issue_description,
-                                            "solution_description": solution_description,
-                                            "priority": priority,
-                                            "confidence": confidence,
-                                            "validation_status": log.get('validation_status', 'UNKNOWN'),
-                                            "validation_score": log.get('validation_score', 0),
-                                            "correction_timestamp": datetime.now().isoformat()
-                                        }
-                                        
-                                        # Get dataset type
-                                        dataset_type = log.get('dataset_type_used', 'medical_claims')
-                                        
-                                        # Submit to feedback engine
-                                        if st.session_state.feedback_engine:
-                                            success = st.session_state.feedback_engine.add_correction_feedback(correction_data, dataset_type)
-                                            if success:
-                                                st.success(f"✅ **Correction saved successfully!** Field '{log['target_field']}' has been updated in the feedback system and corrected output files.")
-                                                st.info(f"💡 **Next Steps:** The correction has been merged with any existing feedback and is now available for reinforcement learning.")
-                                                time.sleep(1)  # Brief pause to show success message
-                                                st.rerun()
-                                            else:
-                                                st.error(f"❌ Failed to save correction for {log['target_field']}. Please try again.")
-                                        else:
-                                            st.error("❌ Feedback engine not available")
-                else:
-                    st.info("No validation results available. Please run validation first.")
-            
-            with feedback_mode_tab2:
-                st.info("🎯 **Review and provide feedback on each mapping validation to improve the AI system's performance.**")
-            
-            # Instructions for feedback
-            with st.expander("📚 How to Use This Feedback System", expanded=False):
-                st.markdown("""
-                **🎯 Purpose:** Your feedback trains the AI to make better validation decisions in future runs.
-                
-                **📝 Steps:**
-                1. **Fill reviewer information** below
-                2. **Review each field** in the tabs (organized by validation status)
-                3. **Provide ratings** for each field:
-                   - **APPROVE**: LLM validation was correct
-                   - **NEEDS_WORK**: LLM was partially correct but needs improvement  
-                   - **REJECT**: LLM validation was incorrect
-                4. **Set priority** (LOW/MEDIUM/HIGH/CRITICAL) for addressing issues
-                5. **Choose focus area** to categorize the type of issue
-                6. **Add detailed feedback** explaining your reasoning
-                7. **Submit feedback** for each field individually
-                8. **Generate feedback report** when complete
-                
-                **🧠 Reinforcement Learning:** Your feedback is automatically stored and will be used to improve future validations for similar datasets.
-                """)
-            
-            # Initialize feedback session state with safety checks
-            if 'feedback_data' not in st.session_state or st.session_state.feedback_data is None:
+            # Initialize session state
+            if 'feedback_data' not in st.session_state:
                 st.session_state.feedback_data = {}
-            if 'feedback_submitted' not in st.session_state or st.session_state.feedback_submitted is None:
+            if 'feedback_submitted' not in st.session_state:
                 st.session_state.feedback_submitted = set()
             
-            # Feedback reviewer information
-            st.subheader("👤 Reviewer Information")
+            # Reviewer info
+            st.write("**Reviewer Information**")
             col1, col2 = st.columns(2)
             
             with col1:
-                reviewer_name = st.text_input("Reviewer Name", value="Senior Data Engineer", key="reviewer_name")
-                overall_rating = st.selectbox("Overall Validation Quality", 
-                                             options=["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D", "F"],
-                                             index=3, key="overall_rating")
-            
+                reviewer_name = st.text_input("Name", value="Data Engineer", key="reviewer_name")
             with col2:
-                review_date = st.date_input("Review Date", value=datetime.now().date(), key="review_date")
-                overall_score = st.slider("Overall Score (0-100)", min_value=0, max_value=100, value=85, key="overall_score")
-            
-            overall_comments = st.text_area("Overall Comments", 
-                                          value="Review completed. Please see individual field feedback below.",
-                                          height=80, key="overall_comments")
+                review_date = st.date_input("Date", value=datetime.now().date(), key="review_date")
             
             st.markdown("---")
             
-            # Individual field feedback
-            st.subheader("📝 Individual Field Feedback")
+            # Field feedback section
+            st.subheader("Field Feedback")
             
-            # Create tabs for different validation statuses
-            all_fields = [log for log in validation_logs]
+            # Organize fields by status
+            all_fields = validation_logs
             valid_fields = [log for log in validation_logs if log.get('validation_status') == 'VALID']
             corrected_fields = [log for log in validation_logs if log.get('validation_status') == 'CORRECTED']
             invalid_fields = [log for log in validation_logs if log.get('validation_status') == 'INVALID']
             error_fields = [log for log in validation_logs if log.get('validation_status') == 'ERROR']
             
-            field_tab1, field_tab2, field_tab3, field_tab4, field_tab5 = st.tabs([
-                f"🔍 All ({len(all_fields)})",
-                f"✅ Valid ({len(valid_fields)})", 
-                f"🔧 Corrected ({len(corrected_fields)})",
-                f"❌ Invalid ({len(invalid_fields)})",
-                f"🚫 Errors ({len(error_fields)})"
+            # Tabs for different statuses
+            field_tab1, field_tab2, field_tab3, field_tab4 = st.tabs([
+                f"All ({len(all_fields)})",
+                f"Valid ({len(valid_fields)})", 
+                f"Corrected ({len(corrected_fields)})",
+                f"Invalid/Error ({len(invalid_fields) + len(error_fields)})"
             ])
             
             def render_feedback_form(fields_to_show, tab_name):
-                """Render feedback form for a set of fields"""
+                """Render minimal feedback form"""
                 # Ensure session state is properly initialized
                 if 'feedback_data' not in st.session_state or st.session_state.feedback_data is None:
                     st.session_state.feedback_data = {}
@@ -2019,45 +1855,85 @@ with tab3:
                     st.session_state.feedback_submitted = set()
                 
                 if not fields_to_show:
-                    st.info(f"No {tab_name.lower()} fields to review.")
+                    st.info(f"No {tab_name} fields")
                     return
                 
-                for i, log in enumerate(fields_to_show):
+                for log in fields_to_show:
                     target_field = log.get('target_field', 'Unknown')
-                    mapping_id = log.get('mapping_id', i+1)
+                    mapping_id = log.get('mapping_id', 0)
+                    feedback_key = f"{mapping_id}_{target_field}"
                     
-                    with st.expander(f"📋 {target_field} (#{mapping_id}) - {log.get('validation_status', 'Unknown')}", expanded=False):
-                        # Display current validation results
+                    # Check if already submitted
+                    already_submitted = feedback_key in st.session_state.feedback_submitted
+                    
+                    with st.expander(
+                        f"{target_field} - {log.get('validation_status', 'Unknown')} {'✅' if already_submitted else ''}",
+                        expanded=False
+                    ):
+                        # Display current status
                         col1, col2 = st.columns(2)
                         
                         with col1:
-                            st.write("**Current LLM Analysis:**")
-                            st.write(f"**Status:** {log.get('validation_status', 'Unknown')}")
-                            st.write(f"**Score:** {log.get('validation_score', 0)}/10")
-                            st.write(f"**Original Source:** {format_field_for_display(log.get('original_source_field', ''))}")
-                            st.write(f"**Corrected Source:** {format_field_for_display(log.get('corrected_source_field', ''))}")
+                            st.write("**Validation Analysis**")
+                            st.text(f"Status: {log.get('validation_status', 'Unknown')}")
+                            st.text(f"Score: {log.get('validation_score', 0)}/10")
+                            st.text(f"Source: {format_field_for_display(log.get('original_source_field', ''))}")
+                            
+                            # Display current transformation rule
+                            st.write("*Current Transformation Rule:*")
+                            current_rule = "N/A"
+                            if st.session_state.corrected_mappings:
+                                for m in st.session_state.corrected_mappings:
+                                    if m.get('target_field') == target_field:
+                                        current_rule = m.get('rule', 'N/A')
+                                        break
+                            st.code(current_rule, language="sql")
                             
                             if log.get('issues_found'):
-                                st.write("**Issues Found:**")
+                                st.write("*Issues:*")
                                 for issue in log.get('issues_found', []):
-                                    st.write(f"• {issue}")
+                                    st.caption(f"• {issue}")
                             
                             if log.get('changes_made'):
-                                st.write("**Changes Made:**")
+                                st.write("*Changes:*")
                                 for change in log.get('changes_made', []):
-                                    st.write(f"• {change}")
+                                    st.caption(f"• {change}")
                         
                         with col2:
-                            st.write("**🎯 Provide Your Feedback:**")
+                            st.write("**Your Feedback**")
                             
-                            # Feedback form fields
+                            # Editable Transformation Rule
+                            st.write("**Edit Transformation Rule** *(if needed)*")
+                            # Get current rule as default value
+                            current_rule_default = "N/A"
+                            if st.session_state.corrected_mappings:
+                                for m in st.session_state.corrected_mappings:
+                                    if m.get('target_field') == target_field:
+                                        current_rule_default = m.get('rule', 'N/A')
+                                        break
+                            
+                            edited_rule = st.text_area(
+                                "Transformation Rule",
+                                value=current_rule_default,
+                                height=100,
+                                key=f"edited_rule_{mapping_id}_{tab_name}",
+                                help="Edit the transformation rule if corrections are needed"
+                            )
+                            
+                            # Show indicator if rule was modified
+                            if edited_rule != current_rule_default:
+                                st.warning("⚠️ Rule has been modified from original")
+                            
+                            st.markdown("---")
+                            
+                            # Rating
                             engineer_rating = st.selectbox(
                                 "Engineer Rating",
                                 options=["APPROVE", "NEEDS_WORK", "REJECT"],
-                                index=0,
                                 key=f"rating_{mapping_id}_{tab_name}"
                             )
                             
+                            # Priority
                             priority = st.selectbox(
                                 "Priority",
                                 options=["LOW", "MEDIUM", "HIGH", "CRITICAL"],
@@ -2065,6 +1941,7 @@ with tab3:
                                 key=f"priority_{mapping_id}_{tab_name}"
                             )
                             
+                            # Focus Area
                             focus_area = st.selectbox(
                                 "Focus Area",
                                 options=["business_logic", "data_quality", "identity_fields", "date_handling", 
@@ -2073,33 +1950,40 @@ with tab3:
                                 key=f"focus_{mapping_id}_{tab_name}"
                             )
                             
+                            # Feedback summary
                             feedback_text = st.text_area(
                                 "Feedback Summary",
-                                value="",
+                                placeholder="Brief summary of your feedback...",
                                 height=60,
                                 key=f"feedback_{mapping_id}_{tab_name}"
                             )
                             
+                            # Detailed comment
                             detailed_comment = st.text_area(
                                 "Detailed Comment",
-                                value="",
+                                placeholder="Detailed explanation of your feedback...",
                                 height=80,
-                                key=f"comment_{mapping_id}_{tab_name}"
+                                key=f"detailed_{mapping_id}_{tab_name}"
                             )
                             
+                            # Action required
                             action_required = st.text_input(
                                 "Action Required",
                                 value="None",
                                 key=f"action_{mapping_id}_{tab_name}"
                             )
                             
-                            # Submit feedback button
-                            if st.button(f"💾 Submit Feedback for {target_field}", key=f"submit_{mapping_id}_{tab_name}"):
-                                # Store feedback data
+                            # Submit button
+                            if st.button(
+                                "Submit Feedback" if not already_submitted else "Update Feedback",
+                                key=f"submit_{mapping_id}_{tab_name}",
+                                type="primary" if not already_submitted else "secondary"
+                            ):
+                                # Create feedback entry with all fields
                                 feedback_entry = {
                                     "target_field": target_field,
                                     "mapping_id": mapping_id,
-                                    "dataset_type": "medical_claims",  # Could be dynamic based on schema
+                                    "dataset_type": log.get('dataset_type_used', 'unknown'),
                                     "validation_status": log.get('validation_status', 'UNKNOWN'),
                                     "validation_score": log.get('validation_score', 0.0),
                                     "engineer_rating": engineer_rating,
@@ -2108,288 +1992,93 @@ with tab3:
                                     "detailed_comment": detailed_comment,
                                     "action_required": action_required,
                                     "focus_area": focus_area,
+                                    "edited_rule": edited_rule,  # Include edited transformation rule
+                                    "rule_modified": (edited_rule != current_rule_default),  # Flag if rule was changed
                                     "reviewer_name": reviewer_name,
                                     "review_date": str(review_date),
                                     "timestamp": datetime.now().isoformat()
                                 }
                                 
-                                # Ensure session state feedback_data is properly initialized
-                                if 'feedback_data' not in st.session_state or st.session_state.feedback_data is None:
-                                    st.session_state.feedback_data = {}
-                                if 'feedback_submitted' not in st.session_state or st.session_state.feedback_submitted is None:
-                                    st.session_state.feedback_submitted = set()
+                                # Store feedback
+                                st.session_state.feedback_data[feedback_key] = feedback_entry
+                                st.session_state.feedback_submitted.add(feedback_key)
                                 
-                                # Store in session state
-                                st.session_state.feedback_data[f"{mapping_id}_{target_field}"] = feedback_entry
-                                st.session_state.feedback_submitted.add(f"{mapping_id}_{target_field}")
+                                # Update the corrected mapping with edited rule if changed
+                                if edited_rule != current_rule_default and st.session_state.corrected_mappings:
+                                    for m in st.session_state.corrected_mappings:
+                                        if m.get('target_field') == target_field:
+                                            m['rule'] = edited_rule
+                                            # Add note about manual edit
+                                            if 'manual_edits' not in m:
+                                                m['manual_edits'] = []
+                                            m['manual_edits'].append({
+                                                'field': 'rule',
+                                                'edited_by': reviewer_name,
+                                                'timestamp': datetime.now().isoformat(),
+                                                'previous_value': current_rule_default,
+                                                'new_value': edited_rule
+                                            })
+                                            break
                                 
                                 # Store in feedback engine
                                 if st.session_state.feedback_engine:
                                     st.session_state.feedback_engine.store_feedback(feedback_entry)
                                 
-                                st.success(f"✅ Feedback submitted for {target_field}!")
+                                success_msg = f"Feedback saved for {target_field}"
+                                if edited_rule != current_rule_default:
+                                    success_msg += " (Transformation rule updated)"
+                                st.success(success_msg)
+                                time.sleep(0.5)
                                 st.rerun()
-                            
-                            # Show submission status
-                            if f"{mapping_id}_{target_field}" in st.session_state.feedback_submitted:
-                                st.success("✅ Feedback submitted")
             
-            # Render feedback forms in each tab
+            # Render forms in each tab
             with field_tab1:
-                render_feedback_form(all_fields, "All")
+                render_feedback_form(all_fields, "all")
             
             with field_tab2:
-                render_feedback_form(valid_fields, "Valid")
+                render_feedback_form(valid_fields, "valid")
             
             with field_tab3:
-                render_feedback_form(corrected_fields, "Corrected")
+                render_feedback_form(corrected_fields, "corrected")
             
             with field_tab4:
-                render_feedback_form(invalid_fields, "Invalid")
+                render_feedback_form(invalid_fields + error_fields, "invalid_error")
             
-            with field_tab5:
-                render_feedback_form(error_fields, "Error")
-            
-            # Feedback summary and export
+            # Feedback summary
             st.markdown("---")
-            st.subheader("📊 Feedback Summary")
-            
-            # Safe access to feedback_data with fallback
-            feedback_data = getattr(st.session_state, 'feedback_data', {}) or {}
-            feedback_count = len(feedback_data)
-            total_fields = len(validation_logs)
-            
-            col1, col2, col3 = st.columns(3)
-            col1.metric("📝 Feedback Provided", feedback_count)
-            col2.metric("📋 Total Fields", total_fields)
-            col3.metric("✅ Completion", f"{(feedback_count/total_fields*100):.1f}%" if total_fields > 0 else "0%")
-            
-            if feedback_count > 0:
-                st.subheader("💾 Export Feedback")
+            if st.session_state.feedback_submitted:
+                submitted_count = len(st.session_state.feedback_submitted)
+                total_count = len(validation_logs)
+                st.info(f"Feedback submitted for {submitted_count}/{total_count} fields")
                 
-                # Prepare feedback export
-                if st.button("📁 Generate Feedback Report", type="primary"):
+                # Export feedback button
+                if st.button("Export Feedback Report"):
                     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    
                     feedback_report = {
-                        "feedback_metadata": {
-                            "reviewer_name": reviewer_name,
-                            "review_date": str(review_date),
-                            "dataset_type": "medical_claims",
-                            "dataset_description": "Healthcare medical claims data mapping validation",
-                            "validation_session_timestamp": timestamp,
-                            "overall_rating": overall_rating,
-                            "overall_score": overall_score,
-                            "comments": overall_comments,
-                            "total_fields_reviewed": feedback_count,
-                            "total_fields_validated": total_fields
-                        },
-                        "field_feedback": list(feedback_data.values()),
-                        "summary_recommendations": {
-                            "immediate_actions": [],
-                            "medium_term_actions": [],
-                            "patterns_noticed": [],
-                            "validation_engine_performance": {
-                                "strengths": [],
-                                "weaknesses": []
-                            }
-                        }
+                        "reviewer": reviewer_name,
+                        "review_date": str(review_date),
+                        "total_fields": total_count,
+                        "feedback_count": submitted_count,
+                        "feedback_entries": list(st.session_state.feedback_data.values())
                     }
                     
-                    # Convert to JSON for download
-                    feedback_json = json.dumps(feedback_report, indent=2)
-                    
+                    # Download button
                     st.download_button(
-                        label="📥 Download Feedback Report (JSON)",
-                        data=feedback_json,
-                        file_name=f"engineer_feedback_{timestamp}.json",
+                        label="Download Feedback JSON",
+                        data=json.dumps(feedback_report, indent=2),
+                        file_name=f"feedback_report_{timestamp}.json",
                         mime="application/json"
                     )
-                    
-                    st.success("✅ Feedback report generated! This file can be used to improve future validations.")
-                    
-                    # Show feedback statistics
-                    if feedback_data:
-                        rating_counts = {}
-                        priority_counts = {}
-                        focus_counts = {}
-                        
-                        for feedback in feedback_data.values():
-                            rating = feedback.get('engineer_rating', 'Unknown')
-                            rating_counts[rating] = rating_counts.get(rating, 0) + 1
-                            
-                            priority = feedback.get('priority', 'Unknown')
-                            priority_counts[priority] = priority_counts.get(priority, 0) + 1
-                            
-                            focus = feedback.get('focus_area', 'Unknown')
-                            focus_counts[focus] = focus_counts.get(focus, 0) + 1
-                        
-                        col1, col2, col3 = st.columns(3)
-                        
-                        with col1:
-                            st.write("**Rating Distribution:**")
-                            for rating, count in rating_counts.items():
-                                st.write(f"• {rating}: {count}")
-                        
-                        with col2:
-                            st.write("**Priority Distribution:**")
-                            for priority, count in priority_counts.items():
-                                st.write(f"• {priority}: {count}")
-                        
-                        with col3:
-                            st.write("**Focus Area Distribution:**")
-                            for focus, count in focus_counts.items():
-                                st.write(f"• {focus}: {count}")
-            
-            else:
-                st.info("👆 Start providing feedback on individual fields above to see summary statistics.")
-        
         else:
-            st.info("📋 No validation results available for feedback.")
-    
+            st.info("No validation results available")
     else:
-        st.info("🔄 Complete validation first to provide feedback on the results.")
+        st.info("Complete validation first to provide feedback")
 
-# ============================================================================
-# STREAMLIT: Analytics Dashboard and Download Section
-# ============================================================================
+
+
 
 with tab4:
-    st.markdown('<h2 class="section-header">📊 Analytics Dashboard</h2>', unsafe_allow_html=True)
-    
-    if st.session_state.get('validation_completed', False):
-        validation_logs = st.session_state.get('validation_logs', [])
-        
-        if validation_logs:
-            # Calculate statistics
-            valid_count = sum(1 for log in validation_logs if log.get('validation_status') == 'VALID')
-            corrected_count = sum(1 for log in validation_logs if log.get('validation_status') == 'CORRECTED')
-            invalid_count = sum(1 for log in validation_logs if log.get('validation_status') == 'INVALID')
-            error_count = sum(1 for log in validation_logs if log.get('validation_status') == 'ERROR')
-            
-            scores = [log.get('validation_score', 0) for log in validation_logs if isinstance(log.get('validation_score'), (int, float))]
-            avg_score = sum(scores) / len(scores) if scores else 0
-            total_issues = sum(len(log.get('issues_found', [])) for log in validation_logs)
-            total_changes = sum(len(log.get('changes_made', [])) for log in validation_logs)
-            
-            # Display key metrics
-            st.subheader("📈 Key Metrics")
-            
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("🎯 Success Rate", f"{((valid_count + corrected_count) / len(validation_logs) * 100):.1f}%")
-            col2.metric("🧠 Avg Score", f"{avg_score:.1f}/10")
-            col3.metric("🔍 Total Issues", total_issues)
-            col4.metric("📝 Total Changes", total_changes)
-            
-            # Validation status distribution
-            st.subheader("🔄 Validation Status Distribution")
-            status_data = pd.DataFrame({
-                'Status': ['Valid', 'Corrected', 'Invalid', 'Error'],
-                'Count': [valid_count, corrected_count, invalid_count, error_count]
-            })
-            st.bar_chart(status_data.set_index('Status'))
-            
-            # Score distribution
-            if scores:
-                st.subheader("📊 Score Distribution")
-                score_df = pd.DataFrame({'Scores': scores})
-                # Create histogram using bar chart with proper formatting
-                bins = pd.cut(score_df['Scores'], bins=10, include_lowest=True)
-                hist_counts = bins.value_counts().sort_index()
-                
-                # Convert interval labels to string representations for the chart
-                hist_data = pd.DataFrame({
-                    'Score Range': [f"{interval.left:.1f}-{interval.right:.1f}" for interval in hist_counts.index],
-                    'Count': hist_counts.values
-                })
-                st.bar_chart(hist_data.set_index('Score Range'))
-            
-            # Field-level analysis
-            st.subheader("🎯 Field-Level Analysis")
-            
-            field_analysis = []
-            for log in validation_logs:
-                field_analysis.append({
-                    'Field': log.get('target_field', 'Unknown'),
-                    'Status': log.get('validation_status', 'Unknown'),
-                    'Score': log.get('validation_score', 0),
-                    'Issues': len(log.get('issues_found', [])),
-                    'Changes': len(log.get('changes_made', []))
-                })
-            
-            field_df = pd.DataFrame(field_analysis)
-            st.dataframe(field_df, use_container_width=True)
-            
-            # Reinforcement learning insights
-            st.subheader("🧠 Reinforcement Learning Analysis")
-            
-            # Analyze RL usage across all validations
-            rl_applied_count = sum(1 for log in validation_logs if log.get('reinforcement_applied', False))
-            total_validations = len(validation_logs)
-            
-            rl_col1, rl_col2, rl_col3, rl_col4 = st.columns(4)
-            rl_col1.metric("🤖 RL Enhanced", rl_applied_count)
-            rl_col2.metric("📊 Total Validations", total_validations)
-            rl_col3.metric("📈 RL Coverage", f"{(rl_applied_count/total_validations*100):.1f}%" if total_validations > 0 else "0%")
-            
-            # Dataset type distribution
-            dataset_types = [log.get('dataset_type_used', 'unknown') for log in validation_logs]
-            dataset_type_counts = pd.Series(dataset_types).value_counts()
-            
-            rl_col4.metric("🏷️ Dataset Types", len(dataset_type_counts))
-            
-            # Show dataset type breakdown
-            if len(dataset_type_counts) > 0:
-                st.write("**Dataset Type Distribution:**")
-                dataset_chart_data = pd.DataFrame({
-                    'Dataset Type': dataset_type_counts.index,
-                    'Count': dataset_type_counts.values
-                })
-                st.bar_chart(dataset_chart_data.set_index('Dataset Type'))
-            
-            # Show feedback usage statistics
-            if st.session_state.feedback_engine:
-                st.write("**Available Feedback Contexts:**")
-                context_stats = []
-                for context_name, context_data in st.session_state.feedback_engine.dataset_contexts.items():
-                    if context_name != 'default':
-                        context_stats.append({
-                            'Context': context_name,
-                            'Feedback Entries': context_data.get('total_feedback_count', 0),
-                            'Last Updated': context_data.get('last_updated', 'Unknown')
-                        })
-                
-                if context_stats:
-                    context_df = pd.DataFrame(context_stats)
-                    st.dataframe(context_df, use_container_width=True)
-                else:
-                    st.info("No feedback contexts available yet. Use the Human Feedback tab to create feedback data.")
-            
-            if st.session_state.feedback_engine:
-                total_rl_feedback = 0
-                for dtype in st.session_state.feedback_engine.dataset_contexts.keys():
-                    if dtype != 'default':
-                        context_data = st.session_state.feedback_engine.dataset_contexts.get(dtype, {})
-                        feedback_count = context_data.get('total_feedback_count', 0)
-                        total_rl_feedback += feedback_count
-                
-                if total_rl_feedback > 0:
-                    st.subheader("🧠 Reinforcement Learning Insights")
-                    rl_col1, rl_col2 = st.columns(2)
-                    
-                    with rl_col1:
-                        st.metric("🎓 Feedback Entries Used", total_rl_feedback)
-                    
-                    with rl_col2:
-                        rl_applied = sum(1 for log in validation_logs if log.get('reinforcement_metadata', {}).get('reinforcement_applied', False))
-                        st.metric("🤖 RL-Enhanced Validations", rl_applied)
-        else:
-            st.info("📊 No analytics data available. Complete validation to see insights.")
-    else:
-        st.info("📊 Analytics will appear here after validation is completed.")
-
-with tab5:
-    st.markdown('<h2 class="section-header">💾 Download Results</h2>', unsafe_allow_html=True)
+    st.subheader("Download Results")
     
     if st.session_state.get('validation_completed', False):
         validation_logs = st.session_state.get('validation_logs', [])
@@ -2465,163 +2154,57 @@ with tab5:
             
             st.divider()
             
+            st.subheader("📥 Download Options")
+            
             col1, col2 = st.columns(2)
             
             with col1:
+                st.write("**JSON Format**")
+                
                 # Download corrected mappings JSON
                 corrected_json = json.dumps(corrected_mappings, indent=2)
                 st.download_button(
-                    label="📄 Download Corrected Mappings (JSON)",
+                    label="Download Corrected Mappings (JSON)",
                     data=corrected_json,
                     file_name=f"corrected_mappings_{timestamp}.json",
                     mime="application/json",
                     use_container_width=True
                 )
-                
-                # Download validation logs JSON
-                validation_log_data = {
-                    "validation_summary": {
-                        "timestamp": datetime.now().isoformat(),
-                        "total_mappings": total_mappings,
-                        "validation_engine": "streamlit-gemini-ai-llm-judge",
-                        "llm_model": "gemini-2.0-flash",
-                        "reinforcement_learning": bool(st.session_state.get('enable_reinforcement', False)),
-                        "project_name": st.session_state.get('project_name', 'Unknown'),
-                        "summary_stats": {
-                            "valid_mappings": valid_count,
-                            "corrected_mappings": corrected_count,
-                            "invalid_mappings": invalid_count,
-                            "error_mappings": error_count,
-                            "average_validation_score": avg_score,
-                            "total_changes_made": total_changes,
-                            "total_issues_found": total_issues
-                        }
-                    },
-                    "detailed_logs": validation_logs
-                }
-                
-                validation_json = json.dumps(validation_log_data, indent=2)
-                st.download_button(
-                    label="📋 Download Validation Logs (JSON)",
-                    data=validation_json,
-                    file_name=f"validation_logs_{timestamp}.json",
-                    mime="application/json",
-                    use_container_width=True
-                )
             
             with col2:
-                # Download human-readable report
-                report_content = f"""STREAMLIT LLM-AS-A-JUDGE VALIDATION REPORT
-{"=" * 60}
-Validation Date: {datetime.now().isoformat()}
-Engine: Streamlit Gemini AI LLM Judge (gemini-2.0-flash)
-Project: {st.session_state.get('project_name', 'Unknown')}
-Method: Interactive LLM-as-a-Judge with Reinforcement Learning
-
-SUMMARY:
-  Total Mappings: {total_mappings}
-  Valid: {valid_count}
-  Corrected: {corrected_count}
-  Invalid: {invalid_count}
-  Errors: {error_count}
-  Average Score: {avg_score:.1f}/10
-  Total Issues Found: {total_issues}
-  Total LLM Changes: {total_changes}
-
-DETAILED VALIDATION RESULTS:
-{"-" * 60}
-
-"""
+                st.write("**CSV Format**")
                 
-                for log in validation_logs:
-                    report_content += f"""MAPPING #{log.get('mapping_id', 'Unknown')}: {log.get('target_field', 'Unknown')}
-Status: {log.get('validation_status', 'Unknown')}
-Score: {log.get('validation_score', 'N/A')}/10
-Original Source: {format_field_for_display(log.get('original_source_field', 'Unknown'))}
-Corrected Source: {format_field_for_display(log.get('corrected_source_field', 'Unknown'))}
-LLM Analysis: {log.get('llm_reasoning', 'N/A')[:200]}...
-
-Issues Found:
-"""
-                    for issue in log.get('issues_found', []):
-                        report_content += f"  - {issue}\n"
-                    
-                    report_content += "Changes Made:\n"
-                    for change in log.get('changes_made', []):
-                        report_content += f"  - {change}\n"
-                    
-                    report_content += f"{'-' * 40}\n\n"
+                # Convert corrected mappings to CSV
+                csv_data = []
+                for mapping in corrected_mappings:
+                    csv_data.append({
+                        'Target Field': mapping.get('target_field', ''),
+                        'Source Field': mapping.get('source_field', ''),
+                        'Transformation Rule': mapping.get('rule', ''),
+                        'Target Description': mapping.get('target_description', ''),
+                        'Source Description': mapping.get('source_description', ''),
+                        'Confidence Score': mapping.get('confidence_score', '')
+                    })
                 
-                st.download_button(
-                    label="📃 Download Human-Readable Report (TXT)",
-                    data=report_content,
-                    file_name=f"validation_report_{timestamp}.txt",
-                    mime="text/plain",
-                    use_container_width=True
-                )
-                
-                # Download Excel report
-                try:
-                    results_df = pd.DataFrame([
-                        {
-                            'Mapping_ID': log.get('mapping_id', ''),
-                            'Target_Field': log.get('target_field', ''),
-                            'Validation_Status': log.get('validation_status', ''),
-                            'Validation_Score': log.get('validation_score', 0),
-                            'Original_Source_Field': format_field_for_display(log.get('original_source_field', '')),
-                            'Corrected_Source_Field': format_field_for_display(log.get('corrected_source_field', '')),
-                            'Issues_Count': len(log.get('issues_found', [])),
-                            'Changes_Count': len(log.get('changes_made', [])),
-                            'LLM_Reasoning': log.get('llm_reasoning', '')[:500]  # Truncate for Excel
-                        }
-                        for log in validation_logs
-                    ])
-                    
-                    # Convert to Excel bytes
-                    excel_buffer = io.BytesIO()
-                    with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
-                        results_df.to_excel(writer, index=False, sheet_name='Validation Results')
+                import io
+                csv_buffer = io.StringIO()
+                if csv_data:
+                    import csv
+                    writer = csv.DictWriter(csv_buffer, fieldnames=csv_data[0].keys())
+                    writer.writeheader()
+                    writer.writerows(csv_data)
                     
                     st.download_button(
-                        label="📊 Download Excel Report (XLSX)",
-                        data=excel_buffer.getvalue(),
-                        file_name=f"validation_results_{timestamp}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        label="Download Corrected Mappings (CSV)",
+                        data=csv_buffer.getvalue(),
+                        file_name=f"corrected_mappings_{timestamp}.csv",
+                        mime="text/csv",
                         use_container_width=True
                     )
-                except Exception as e:
-                    st.warning(f"⚠️ Excel export not available: {str(e)}")
-            
-            # Download all files as ZIP
-            st.subheader("📦 Download All Files")
-            
-            if st.button("� Create ZIP Package", type="primary", use_container_width=True):
-                zip_buffer = io.BytesIO()
-                
-                with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-                    # Add JSON files
-                    zip_file.writestr(f"corrected_mappings_{timestamp}.json", corrected_json)
-                    zip_file.writestr(f"validation_logs_{timestamp}.json", validation_json)
-                    zip_file.writestr(f"validation_report_{timestamp}.txt", report_content)
-                    
-                    # Add Excel if available
-                    try:
-                        zip_file.writestr(f"validation_results_{timestamp}.xlsx", excel_buffer.getvalue())
-                    except:
-                        pass
-                
-                st.download_button(
-                    label="📦 Download ZIP Package",
-                    data=zip_buffer.getvalue(),
-                    file_name=f"llm_validation_results_{timestamp}.zip",
-                    mime="application/zip",
-                    use_container_width=True
-                )
         else:
-            st.info("💾 No results available for download. Complete validation first.")
+            st.info("No download files available. Complete validation first.")
     else:
-        st.info("💾 Download options will appear here after validation is completed.")
-
+        st.info("Complete validation to download results.")
 
 
 # ============================================================================
@@ -2629,75 +2212,75 @@ Issues Found:
 # ============================================================================
 
 # Add some spacing
-st.markdown("<br><br>", unsafe_allow_html=True)
+# st.markdown("<br><br>", unsafe_allow_html=True)
 
-# Footer with instructions
-st.markdown("---")
-st.markdown("### � How to Run This App")
+# # Footer with instructions
+# st.markdown("---")
+# st.markdown("### � How to Run This App")
 
-instructions_col1, instructions_col2 = st.columns(2)
+# instructions_col1, instructions_col2 = st.columns(2)
 
-with instructions_col1:
-    st.markdown("""
-    **� To run this Streamlit app:**
+# with instructions_col1:
+#     st.markdown("""
+#     **� To run this Streamlit app:**
     
-    1. Save this notebook as a Python file (.py)
-    2. Install required packages:
-       ```bash
-       pip install streamlit pandas google-generativeai openpyxl
-       ```
-    3. Run the app:
-       ```bash
-       streamlit run streamlit_llm_as_a_judge.py
-       ```
-    """)
+#     1. Save this notebook as a Python file (.py)
+#     2. Install required packages:
+#        ```bash
+#        pip install streamlit pandas google-generativeai openpyxl
+#        ```
+#     3. Run the app:
+#        ```bash
+#        streamlit run streamlit_llm_as_a_judge.py
+#        ```
+#     """)
 
-with instructions_col2:
-    st.markdown("""
-    **📋 App Features:**
+# with instructions_col2:
+#     st.markdown("""
+#     **📋 App Features:**
     
-    ✅ Interactive file upload (JSON)  
-    ✅ Real-time LLM validation progress  
-    ✅ Editable validation results  
-    ✅ Analytics dashboard  
-    ✅ Multiple download formats  
-    ✅ Reinforcement learning integration  
-    ✅ Error handling and debugging  
-    """)
+#     ✅ Interactive file upload (JSON)  
+#     ✅ Real-time LLM validation progress  
+#     ✅ Editable validation results  
+#     ✅ Analytics dashboard  
+#     ✅ Multiple download formats  
+#     ✅ Reinforcement learning integration  
+#     ✅ Error handling and debugging  
+#     """)
 
-# App information
-st.markdown("---")
-info_col1, info_col2, info_col3 = st.columns(3)
+# # App information
+# st.markdown("---")
+# info_col1, info_col2, info_col3 = st.columns(3)
 
-with info_col1:
-    st.info("""
-    **🤖 Powered By:**
-    - Google Gemini AI
-    - Streamlit Framework
-    - Reinforcement Learning
-    """)
+# with info_col1:
+#     st.info("""
+#     **🤖 Powered By:**
+#     - Google Gemini AI
+#     - Streamlit Framework
+#     - Reinforcement Learning
+#     """)
 
-with info_col2:
-    st.success("""
-    **✨ Key Benefits:**
-    - No hardcoded file paths
-    - Interactive validation
-    - Real-time progress tracking
-    """)
+# with info_col2:
+#     st.success("""
+#     **✨ Key Benefits:**
+#     - No hardcoded file paths
+#     - Interactive validation
+#     - Real-time progress tracking
+#     """)
 
-with info_col3:
-    st.warning("""
-    **⚠️ Requirements:**
-    - Valid Gemini API key
-    - JSON format files
-    - Stable internet connection
-    """)
+# with info_col3:
+#     st.warning("""
+#     **⚠️ Requirements:**
+#     - Valid Gemini API key
+#     - JSON format files
+#     - Stable internet connection
+#     """)
 
-# Final status
-if st.session_state.get('validation_completed', False):
-    st.success("🎉 **Streamlit LLM-as-a-Judge App Ready!** All features are functional and ready for production use.")
-else:
-    st.info("📋 **Streamlit LLM-as-a-Judge App Loaded!** Upload your files and start validation to see the magic happen.")
+# # Final status
+# if st.session_state.get('validation_completed', False):
+#     st.success("🎉 **Streamlit LLM-as-a-Judge App Ready!** All features are functional and ready for production use.")
+# else:
+#     st.info("📋 **Streamlit LLM-as-a-Judge App Loaded!** Upload your files and start validation to see the magic happen.")
 
 
 

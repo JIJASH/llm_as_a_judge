@@ -1,0 +1,6 @@
+google-auth==2.42.1
+google-auth-httplib2==0.2.0
+google-cloud-aiplatform==1.125.0
+langsmith==0.4.27
+python-dotenv==1.2.1
+streamlit==1.48.1

@@ -1,0 +1,97 @@
+[{
+  "invoice_id_raw": " INV- 000123 ",
+  "invoice_date_raw": "12/08/25", 
+  "due_date_raw": "25-08-2025",
+  "currency_raw": "USD",
+  "subtotal_raw": "$ 1,245.50",
+  "tax_raw": "VAT 13%: $161.915",
+  "shipping_raw": " 25 ",
+  "discount_raw": "5 %",
+  "total_raw": " $1,365.46 ",
+  "customer_raw": {
+    "name": "KTM Sports House Pvt. Ltd.",
+    "crm_id": "CUST- 00987 ",
+    "billing_address": "Bansbari Rd, Kathmandu, NP",
+    "shipping_address": "Bansbari Rd, Kathmandu, NP",
+    "phone": "+977-1- 5551234",
+    "email": "procurement@ktmsport s.com"
+  },
+  "seller_raw": {
+    "name": "EverStep Shoe Factory",
+    "tax_id": "PAN: 302-77- 12",
+    "warehouse_code": "WH-KTM-01"
+  },
+  "line_items_raw": [
+    {
+      "line_no": "1",
+      "sku": "SHOE-TRK-42 ",
+      "description": "Trekking Boot — Brown 42",
+      "uom": "pair",
+      "qty": " 20 ",
+      "unit_price": " $42.5 ",
+      "tax_rate": "13 %",
+      "discount": "0"
+    },
+    {
+      "line_no": "2",
+      "sku": "SHOE-TRK-43",
+      "description": "Trekking Boot — Brown 43",
+      "uom": "PAIR",
+      "qty": "10",
+      "unit_price": "$42.5",
+      "tax_rate": "13%",
+      "discount": "5%"
+    }
+  ],
+  "notes_raw": "PO: PO-7781  Delivery via Tr a nsPo rtX",
+  "payment_raw": {
+    "terms": "NET 13",
+    "method": "bank-transfer",
+    "paid_amount": "0",
+    "txn_ref": ""
+  }
+},
+{
+  "invoice_id_raw": "INV—000124",
+  "invoice_date_raw": "Aug 13, 2025",
+  "due_date_raw": "2025/08/27",
+  "currency_raw": "NPR",
+  "subtotal_raw": "NPR 98,000",
+  "tax_raw": "VAT 13% NPR 12,740",
+  "shipping_raw": "0",
+  "discount_raw": "NPR 3,000",
+  "total_raw": "NPR 107,740",
+  "customer_raw": {
+    "name": "Summit Outdoor",
+    "crm_id": "CUST-01002",
+    "billing_address": "Lalitpur-3, NP",
+    "shipping_address": "Lalitpur-3, NP",
+    "phone": "01 5523344",
+    "email": "orders@summitoutdoor.com"
+  },
+  "seller_raw": {
+    "name": "EverStep Shoe Factory",
+    "tax_id": "PAN 302-77-12",
+    "warehouse_code": "WH-KTM-02"
+  },
+  "line_items_raw": [
+    {
+      "line_no": "1",
+      "sku": "SHOE-TRK-41",
+      "description": "Trekking Boot — Brown 41",
+      "uom": "prs",
+      "qty": "50",
+      "unit_price": "1960",
+      "tax_rate": "13%",
+      "discount": "0"
+    }
+  ],
+  "notes_raw": "PO: SO-9921 | carrier: TransportX",
+  "payment_raw": {
+    "terms": "Advance 30%",
+    "method": "bank-transfer",
+    "paid_amount": "NPR 32,322",
+    "txn_ref": "TT-8891"
+  }
+}
+]

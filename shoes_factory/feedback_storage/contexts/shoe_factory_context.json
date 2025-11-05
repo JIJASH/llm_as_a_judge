@@ -1,0 +1,17 @@
+{
+  "business_clarifications": [],
+  "validation_improvements": [],
+  "data_corruption_patterns": [
+    {
+      "field": "customer",
+      "issue_type": "field_correction",
+      "correction": "Changed '{'customer_code': 'CUST-00987', 'customer_name': 'KTM Sports House Pvt. Ltd.', 'email': 'procurement@ktmsports.com', 'phone': '97715551234', 'billing_address': 'Bansbari Rd, Kathmandu, NP', 'shipping_address': 'Bansbari Rd, Kathmandu, NP'}' to '{'customer_code': 'CUST-00987', 'customer_name': 'KTM Sports House Pvt. Ltd.', 'email': 'procurement@ktmsports.com', 'phone': '+977-9815551234', 'billing_address': 'Bansbari Rd, Kathmandu, NP', 'shipping_address': 'Bansbari Rd, Kathmandu, NP'}'. added '+' as the prefix and '-' as the suffix in the value of phone field .",
+      "feedback_id": "sf_0002",
+      "timestamp": "2025-08-31T14:05:58.485585",
+      "expert_rating": "MEDIUM"
+    }
+  ],
+  "expert_corrections": [],
+  "last_updated": "2025-09-15T12:56:58.638656",
+  "total_feedback_processed": 3
+}

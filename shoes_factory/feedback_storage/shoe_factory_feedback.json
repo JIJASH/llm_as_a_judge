@@ -1,0 +1,80 @@
+[
+  {
+    "record_index": 0,
+    "expert_comments": "Issue: wrong date. Solution: changed",
+    "corrections": [
+      {
+        "field_name": "invoice_date",
+        "issue_type": "field_correction",
+        "correction_note": "Changed '2025-08-12' to '2025-08-13'. changed",
+        "old_value": "2025-08-12",
+        "new_value": "2025-08-13"
+      }
+    ],
+    "changes_made": {
+      "invoice_date": {
+        "old": "2025-08-12",
+        "new": "2025-08-13"
+      }
+    },
+    "issue_description": "wrong date",
+    "solution_description": "changed",
+    "expert_rating": "MEDIUM",
+    "feedback_timestamp": "2025-08-29T18:47:50.330420",
+    "timestamp": "2025-08-29T18:47:50.330438",
+    "feedback_id": "sf_0001"
+  },
+  {
+    "record_index": 0,
+    "expert_comments": "Issue: the prefix for the code 977 should be '+' and the suffix should be '-' in the phone number field . Solution: added '+' as the prefix and '-' as the suffix in the value of phone field .",
+    "corrections": [
+      {
+        "field_name": "customer",
+        "issue_type": "field_correction",
+        "correction_note": "Changed '{'customer_code': 'CUST-00987', 'customer_name': 'KTM Sports House Pvt. Ltd.', 'email': 'procurement@ktmsports.com', 'phone': '97715551234', 'billing_address': 'Bansbari Rd, Kathmandu, NP', 'shipping_address': 'Bansbari Rd, Kathmandu, NP'}' to '{'customer_code': 'CUST-00987', 'customer_name': 'KTM Sports House Pvt. Ltd.', 'email': 'procurement@ktmsports.com', 'phone': '+977-9815551234', 'billing_address': 'Bansbari Rd, Kathmandu, NP', 'shipping_address': 'Bansbari Rd, Kathmandu, NP'}'. added '+' as the prefix and '-' as the suffix in the value of phone field .",
+        "old_value": {
+          "customer_code": "CUST-00987",
+          "customer_name": "KTM Sports House Pvt. Ltd.",
+          "email": "procurement@ktmsports.com",
+          "phone": "97715551234",
+          "billing_address": "Bansbari Rd, Kathmandu, NP",
+          "shipping_address": "Bansbari Rd, Kathmandu, NP"
+        },
+        "new_value": {
+          "customer_code": "CUST-00987",
+          "customer_name": "KTM Sports House Pvt. Ltd.",
+          "email": "procurement@ktmsports.com",
+          "phone": "+977-9815551234",
+          "billing_address": "Bansbari Rd, Kathmandu, NP",
+          "shipping_address": "Bansbari Rd, Kathmandu, NP"
+        }
+      }
+    ],
+    "changes_made": {
+      "customer": {
+        "old": {
+          "customer_code": "CUST-00987",
+          "customer_name": "KTM Sports House Pvt. Ltd.",
+          "email": "procurement@ktmsports.com",
+          "phone": "97715551234",
+          "billing_address": "Bansbari Rd, Kathmandu, NP",
+          "shipping_address": "Bansbari Rd, Kathmandu, NP"
+        },
+        "new": {
+          "customer_code": "CUST-00987",
+          "customer_name": "KTM Sports House Pvt. Ltd.",
+          "email": "procurement@ktmsports.com",
+          "phone": "+977-9815551234",
+          "billing_address": "Bansbari Rd, Kathmandu, NP",
+          "shipping_address": "Bansbari Rd, Kathmandu, NP"
+        }
+      }
+    },
+    "issue_description": "the prefix for the code 977 should be '+' and the suffix should be '-' in the phone number field ",
+    "solution_description": "added '+' as the prefix and '-' as the suffix in the value of phone field .",
+    "expert_rating": "MEDIUM",
+    "feedback_timestamp": "2025-08-31T14:05:58.485575",
+    "timestamp": "2025-08-31T14:05:58.485585",
+    "feedback_id": "sf_0002"
+  }
+]

@@ -1,0 +1,48 @@
+[{
+  "invoice_id": "INV000123",
+  "invoice_date": "2025-08-12",
+  "due_date": "2025-08-25",
+  "customer": {
+    "customer_code": "CUST-00987",
+    "customer_name": "KTM Sports House Pvt. Ltd.",
+    "email": "procurement@ktmsports.com",
+    "phone": "97715551234",
+    "billing_address": "Bansbari Rd, Kathmandu, NP",
+    "shipping_address": "Bansbari Rd, Kathmandu, NP"
+  },
+  "warehouse_code": "WH-KTM-01",
+  "currency": "UD",
+  "subtotal_npr": 165451.50,
+  "header_discount_npr": 8272.58,
+  "tax_npr": 21534.70,
+  "shipping_npr": 3325.00,
+  "total_npr": 181617.18,                   
+  "calc_total_npr": 181,                 
+  "reconciliation_flag": "ok"
+
+  },
+  {
+  "invoice_id": "INV-000124",
+  "invoice_date": "2025-08-13",
+  "due_date": "2025-08-27",
+  "customer": {
+    "customer_code": "CUST-01002",
+    "customer_name": "@Summit Outdoor",
+    "email": "orders@summitoutdoor.com",
+    "phone": "015523344",
+    "billing_address": "Lalitpur-3, NP",
+    "shipping_address": "Lalitpur-3, NP"
+  },
+  "warehouse_code": "WH-KTM-02",
+  "currency": "NPR",
+  "subtotal_npr": 98000.00,
+  "header_discount_npr": 3000.00,      
+  "tax_npr": 12740.00,
+  "shipping_npr": 0.00,
+  "total_npr": 107740.00,
+  "calc_total_npr": 107740.00,
+  "reconciliation_flag": "ok"
+}
+
+
+]

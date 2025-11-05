@@ -10,3 +10,14 @@ venv/
 *.log
 .DS_Store
 .ipynb_checkpoints/
+
+# Secrets and credentials
+.streamlit/secrets.toml
+shivautomation-*.json
+*-credentials.json
+*-service-account.json
+
+# Data files (optional - uncomment if you don't want to commit data)
+# *.json
+# feedback_storage/
+# output_*/

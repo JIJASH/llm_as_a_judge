@@ -131,8 +131,31 @@
       "priority": "LOW",
       "focus_area": "data_quality",
       "timestamp": "2025-08-25T16:55:52.570438"
+    },
+    {
+      "target_field": "SN",
+      "dataset_type": "medical_claims",
+      "mapping_id": 2,
+      "validation_status": "CORRECTED",
+      "validation_score": 8.5,
+      "expert_rating": null,
+      "expert_feedback": null,
+      "expert_comment": null,
+      "action_required": "None",
+      "priority": "MEDIUM",
+      "focus_area": "combined_feedback",
+      "correction_details": null,
+      "validation_review": {
+        "engineer_rating": "APPROVE",
+        "feedback": "justt hii",
+        "detailed_comment": "",
+        "reviewer_name": "Data Engineer",
+        "review_date": "2025-11-05"
+      },
+      "timestamp": "2025-11-05T19:38:35.400751",
+      "combined_feedback": true
     }
   ],
-  "last_updated": "2025-08-26T19:02:47.036979",
+  "last_updated": "2025-11-05T19:38:35.401749",
   "total_feedback_count": 11
 }

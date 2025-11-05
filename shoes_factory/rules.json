@@ -1,0 +1,220 @@
+{
+  "global": {
+    "default_currency": "NPR",
+    "fx_rates": {
+      "USD->NPR": 133.0
+    }
+  },
+  "functions": [
+    "trim",
+    "collapse_ws",
+    "strip_currency",
+    "pct_to_decimal",
+    "parse_date",
+    {
+      "normalize_uom": {
+        "map": {
+          "pair": "PAIR",
+          "PAIR": "PAIR",
+          "prs": "PAIR"
+        }
+      }
+    },
+    "fix_sku",
+    "email_fix",
+    "phone_norm",
+    {
+      "fx_to_npr": {
+        "from_field": "$.currency_raw"
+      }
+    },
+    "number"
+  ],
+  "header_mapping": [
+    {
+      "source": "$.invoice_id_raw",
+      "transform": [
+        "trim",
+        "collapse_ws",
+        "replace: {\" \":\"\",\"\u2014\":\"-\"}"
+      ],
+      "target": "invoice_id"
+    },
+    {
+      "source": "$.invoice_date_raw",
+      "transform": [
+        "trim",
+        "parse_date"
+      ],
+      "target": "invoice_date"
+    },
+    {
+      "source": "$.due_date_raw",
+      "transform": [
+        "trim",
+        "parse_date"
+      ],
+      "target": "due_date"
+    },
+    {
+      "source": "$.currency_raw",
+      "transform": [
+        "trim",
+        "upper"
+      ],
+      "target": "currency"
+    },
+    {
+      "source": "$.customer_raw.crm_id",
+      "transform": [
+        "trim",
+        "collapse_ws",
+        "replace: {\" \":\"\"}"
+      ],
+      "target": "customer_code"
+    },
+    {
+      "source": "$.customer_raw.email",
+      "transform": [
+        "trim",
+        "email_fix"
+      ],
+      "target": "customer_email"
+    }
+  ],
+  "amounts_mapping": [
+    {
+      "source": "$.subtotal_raw",
+      "transform": [
+        "trim",
+        "strip_currency",
+        "number",
+        "fx_to_npr"
+      ],
+      "target": "subtotal_npr"
+    },
+    {
+      "source": "$.tax_raw",
+      "transform": [
+        "trim",
+        "extract_number"
+      ],
+      "target": "tax_amount_raw"
+    },
+    {
+      "source": "$.shipping_raw",
+      "transform": [
+        "trim",
+        "strip_currency",
+        "number",
+        "fx_to_npr"
+      ],
+      "target": "shipping_npr"
+    },
+    {
+      "source": "$.discount_raw",
+      "transform": [
+        "trim",
+        "detect_money_or_pct"
+      ],
+      "target": "discount_struct"
+    },
+    {
+      "source": "$.total_raw",
+      "transform": [
+        "trim",
+        "strip_currency",
+        "number",
+        "fx_to_npr"
+      ],
+      "target": "total_npr"
+    }
+  ],
+  "line_item_mapping": {
+    "source": "$.line_items_raw[*]",
+    "explode_to": "stg_invoice_lines",
+    "columns": [
+      {
+        "name": "line_no",
+        "from": "$.line_no",
+        "transform": [
+          "trim",
+          "number"
+        ]
+      },
+      {
+        "name": "sku",
+        "from": "$.sku",
+        "transform": [
+          "trim",
+          "fix_sku"
+        ]
+      },
+      {
+        "name": "description",
+        "from": "$.description",
+        "transform": [
+          "trim"
+        ]
+      },
+      {
+        "name": "uom",
+        "from": "$.uom",
+        "transform": [
+          "trim",
+          "lower",
+          "normalize_uom"
+        ]
+      },
+      {
+        "name": "qty",
+        "from": "$.qty",
+        "transform": [
+          "trim",
+          "number"
+        ]
+      },
+      {
+        "name": "unit_price_raw",
+        "from": "$.unit_price",
+        "transform": [
+          "trim",
+          "strip_currency",
+          "number"
+        ]
+      },
+      {
+        "name": "tax_rate",
+        "from": "$.tax_rate",
+        "transform": [
+          "trim",
+          "pct_to_decimal"
+        ]
+      },
+      {
+        "name": "discount_pct",
+        "from": "$.discount",
+        "transform": [
+          "trim",
+          "pct_to_decimal"
+        ]
+      }
+    ]
+  },
+  "derived_rules": [
+    "line_net = qty * unit_price_raw",
+    "line_discount = case(discount_struct.type=='pct', line_net*discount_pct, 0)",
+    "line_taxable = line_net - line_discount",
+    "line_tax = line_taxable * tax_rate",
+    "line_total = line_taxable + line_tax",
+    "convert all line_* to NPR via fx_to_npr"
+  ],
+  "reconciliation": {
+    "compute": [
+      "header_discount_npr = case(discount_struct.type=='pct', subtotal_npr * discount_struct.val, discount_struct.val)",
+      "calc_total_npr = subtotal_npr - header_discount_npr + tax_amount_raw + shipping_npr"
+    ],
+    "tolerance": 1.0,
+    "action_on_mismatch": "flag_review"
+  }
+}
